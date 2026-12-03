@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 80" role="img" aria-label="Nova Trade">
+  <rect width="320" height="80" rx="16" fill="#24211d"/>
+  <path d="M32 55V25h8l18 19V25h8v30h-8L40 36v19h-8Z" fill="#d2a45f"/>
+  <text x="82" y="52" fill="#faf9f6" font-family="Arial,sans-serif" font-size="32" font-weight="700">NOVA TRADE</text>
+</svg>
