@@ -751,7 +751,7 @@ async function jit(userId: string, details?: { email?: string; firstName?: strin
           userId: normalizedUserId,
           email,
           ...(isPrimaryAdmin ? { status: "ACTIVE", role: "SUPER_ADMIN", isAdmin: true } : {}),
-        }).where(eq(schema.profiles.id, profile[0].id)));
+        }).where(eq(schema.profiles.id, profile[0].id));
         profile = await tx.select().from(schema.profiles).where(eq(schema.profiles.id, profile[0].id)).limit(1);
       }
     }
