@@ -1,0 +1,18 @@
+Please update and expand the trading dashboard and admin panel with the following complete specifications:
+
+1. Live Chart / Market Stream Expansion (100+ Pairs):
+- Expand the Forex, Crypto, and Stocks lists under the Live Chart section to include over 100+ comprehensive assets (e.g., major/minor forex pairs like EUR/USD, GBP/USD, USD/JPY, crypto pairs like BTC/USD, ETH/USD, and prominent stocks).
+- Ensure each asset row features clear, functional "Buy" (Green) and "Sell" (Red) buttons directly on the right side.
+
+2. Trading Interface & Order Execution (MetaTrader Style):
+- When a user clicks on any asset pair from the list, open the interactive trading interface matching the layout shown in the reference images (Market Stream view with live charts, order size inputs, Stop Loss, and Take Profit fields).
+- Below the chart and asset details, include fields for setting Stop Loss and Take Profit using standard MetaTrader terminology.
+- Provide a clear input space for the user to specify trade amounts/units.
+- Include large, distinct "BUY / LONG" (Green) and "SELL / SHORT" (Red) action buttons arranged prominently as shown in the layout design.
+- If a user opens a Sell trade, ensure the transaction calculations and balance returns function correctly when trades close.
+
+3. Admin Panel Control ("Forex Live Chat Control" / Market Stream Control):
+- In the Admin Panel, add a dedicated control section titled "Forex Live Chat Control" (or Market Control) matching the style of other admin modules.
+- The admin workflow should allow selecting a specific user, choosing any of the 100+ asset pairs, and setting control parameters (duration and movement direction).
+- Update the existing movement options (which currently have upward, neutral, and downward buttons) by adding a 4th button/mode for setting real forex movement simulation.
+- Configure the admin action so that when an admin sets a direction and duration (e.g., predicting a rise or fall for a specific asset over hours/days), the client user's dashboard chart and active trades react accordingly based on whether they bought or sold.

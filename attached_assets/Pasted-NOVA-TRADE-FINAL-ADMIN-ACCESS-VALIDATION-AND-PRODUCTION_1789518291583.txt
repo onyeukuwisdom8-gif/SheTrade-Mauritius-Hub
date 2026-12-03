@@ -1,0 +1,120 @@
+NOVA TRADE — FINAL ADMIN ACCESS VALIDATION AND PRODUCTION RELEASE GATE
+
+The latest server authorization correction is implemented.
+
+Current verified state:
+- Designated Admin: shetradepremiumhub@gmail.com
+- Authenticated Clerk session required
+- Persisted application Admin/Super Admin role required
+- Designated Admin may proceed without a current/stale fva MFA-age claim
+- Other Admin accounts still require recent verified second factor
+- Non-admin users remain denied
+- Admin RPCs/tables/dashboard/customer/funding/withdrawal/report/settings controls remain server-protected
+- Automated tests: 6/6 PASS
+- Protected-route/API smoke: 23/23 PASS
+- Typechecks: PASS
+- Build: PASS
+- Unauthenticated Admin preflight: 401 PASS
+- No production data was modified/reset/deleted/migrated
+- Browser preview is unauthenticated
+- Production database remains frozen
+
+DO NOT make unrelated code changes.
+
+DO NOT:
+- bypass Clerk authentication
+- make Admin APIs public
+- grant Admin access based only on email
+- disable authorization for ordinary Admin users
+- fabricate authenticated browser results
+- use development DB as production
+- reset or replace production data
+- claim production readiness
+
+NEXT:
+
+1. Preserve the current authorization implementation.
+
+2. Use the supported Replit Database/Publishing UI to legitimately unfreeze/enable the production database.
+
+3. Re-publish normally without resetting or replacing production data.
+
+4. Once production DB access is available, verify production connectivity and schema safely.
+
+5. Perform a REAL authenticated browser test using the legitimate designated Admin Clerk account:
+   shetradepremiumhub@gmail.com
+
+6. Verify:
+   Clerk login
+   → authenticated session
+   → persisted Admin/Super Admin profile
+   → Admin preflight
+   → Admin dashboard
+   → Customers
+   → Customer Detail
+   → funding controls
+   → withdrawal controls
+   → reports
+   → settings
+   → Admin RPCs
+
+7. Verify an ordinary non-admin authenticated user cannot access any Admin surface.
+
+8. If other Admin accounts exist, verify they still require the recent verified second-factor requirement.
+
+9. Validate customer signup:
+   signup
+   → email verification
+   → UNDER_REVIEW
+
+10. Validate Admin authorization:
+   UNDER_REVIEW
+   → Admin authorization
+   → mandatory reason
+   → atomic wallet/portfolio provisioning
+   → ACTIVE
+
+11. Validate:
+   LONG
+   SHORT
+   LONG close
+   SHORT cover
+
+12. Validate deposit and withdrawal accounting:
+   CAPITAL_ALLOCATION
+   WITHDRAWAL
+   signed wallet transactions
+   idempotency
+   atomic settlement
+
+13. Run accounting reconciliation.
+
+14. Validate two-user isolation.
+
+15. Validate logout/login/reload persistence.
+
+16. Re-run:
+   - automated tests
+   - release smoke
+   - API/frontend/library/scripts typechecks
+   - builds
+   - security regression search
+   - git diff --check
+
+17. Inspect production deployment logs.
+
+FINAL RULE:
+
+Do not report PRODUCTION READY unless BOTH conditions are true:
+
+A. Production database is genuinely enabled and accessible.
+
+B. Real authenticated browser validation has passed for the critical Admin and customer flows.
+
+If either remains blocked, report:
+
+STATUS: NOT PRODUCTION READY
+
+and identify the exact remaining manual action.
+
+Do not modify working code merely to eliminate a validation blocker.

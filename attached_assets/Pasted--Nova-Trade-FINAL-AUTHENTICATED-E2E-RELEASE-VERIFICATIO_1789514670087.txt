@@ -1,0 +1,886 @@
+# Nova Trade — FINAL AUTHENTICATED E2E RELEASE VERIFICATION
+
+Continue from the current secure public-access implementation.
+
+The following security architecture is now established and MUST remain intact:
+
+- Public landing page
+- Login
+- Sign Up
+- Public marketing pages
+- Global synthetic market prices
+- Anonymous market-stream access limited strictly to global market data
+- Dashboard requires authentication
+- Admin Panel requires authentication
+- Admin requires SUPER_ADMIN
+- Admin sensitive actions require recent verified MFA
+- Financial APIs remain protected
+- Trading APIs remain protected
+- Notifications remain protected
+- Admin APIs remain protected
+- Admin database/table access remains protected
+
+DO NOT weaken any of these controls.
+
+The purpose of this phase is final end-to-end release verification.
+
+---
+
+## 1. VERIFY PUBLIC ACCESS
+
+Fresh logged-out browser.
+
+Verify the public visitor can access:
+
+- Landing page
+- Marketing pages
+- Login
+- Sign Up
+- Global synthetic market prices
+
+Verify public visitors CANNOT access:
+
+- Dashboard
+- Customer wallet
+- Customer portfolio
+- Customer positions
+- Customer orders
+- Customer transactions
+- Notifications
+- Admin Panel
+- Admin Customers
+- Admin Operations
+- Admin Settings
+- financial APIs
+- trading APIs
+
+There must be no unnecessary browser 401 noise caused by the public market stream.
+
+---
+
+# 2. VERIFY CLERK AUTHENTICATION
+
+Use the configured Admin identity:
+
+`shetradepremiumhub@gmail.com`
+
+Do not create a fake authentication mechanism.
+
+Verify the application uses the real Clerk session.
+
+Confirm:
+
+- ClerkProvider active
+- Clerk middleware active
+- server-side Clerk identity verification active
+- logout works
+- login works
+- session refresh works
+- protected routes require authentication
+
+Never expose or print credentials, tokens, secrets, or MFA secrets.
+
+---
+
+# 3. ADMIN MFA
+
+Authenticate as the Admin.
+
+Verify:
+
+- account is recognized as SUPER_ADMIN
+- MFA requirement is enforced
+- recent verified MFA is required
+- Admin without required MFA cannot access sensitive Admin functionality
+- verified Admin can access protected Admin functionality
+
+Do not replace MFA with:
+
+- localStorage
+- client flags
+- query parameters
+- hard-coded identities
+- public cookies
+- public Admin APIs
+
+The server remains authoritative.
+
+---
+
+# 4. ADMIN INITIALIZATION
+
+Verify the previously fixed MFA preflight.
+
+Correct flow:
+
+```text
+Clerk authentication
+       ↓
+Internal identity
+       ↓
+SUPER_ADMIN
+       ↓
+MFA preflight
+       ↓
+Recent MFA verified
+       ↓
+Admin data fan-out
+```
+
+Do NOT allow:
+
+```text
+is_admin === true
+       ↓
+load everything
+       ↓
+discover MFA failure later
+```
+
+Before MFA is verified, sensitive Admin requests must not fan out.
+
+---
+
+# 5. ADMIN MFA ERROR UX
+
+Test Admin without a valid recent MFA state.
+
+Expected:
+
+ONE clear message:
+
+**Administrator MFA required**
+
+Do NOT show a cascade such as:
+
+- Could not load customers
+- Could not load deposits
+- Could not load withdrawals
+- Could not load notifications
+
+The frontend must gate protected requests before they execute.
+
+After successful MFA:
+
+- Customers load
+- Deposits load
+- Withdrawals load
+- Notifications load
+- Operations load
+- Customer Detail loads
+
+---
+
+# 6. CUSTOMER SIGNUP
+
+Create a completely fresh non-admin test customer.
+
+Sequence:
+
+1. Open public landing page.
+2. Click Sign Up.
+3. Complete Clerk registration.
+4. Complete email verification.
+5. Return to Nova Trade.
+6. Confirm internal account is created.
+7. Confirm account status is:
+
+`UNDER_REVIEW`
+
+A normal newly registered customer must NOT automatically become ACTIVE.
+
+---
+
+# 7. UNDER_REVIEW SECURITY
+
+As the new customer, verify all of the following are blocked server-side:
+
+- Dashboard financial data
+- Trading
+- Order execution
+- Position close
+- Deposit
+- Withdrawal
+- Transfer
+- Balance mutation
+- P/L mutation
+- Portfolio override
+- Simulated operation creation
+- Simulated operation modification
+- Simulated operation settlement
+
+Expected authorization result should remain the existing:
+
+`403 ACCOUNT_UNDER_REVIEW`
+
+or equivalent established response.
+
+Do not merely hide buttons.
+
+---
+
+# 8. ADMIN CUSTOMER DISCOVERY
+
+Return to the authenticated Admin session.
+
+Open:
+
+Admin → Customers
+
+Verify the new customer appears automatically.
+
+Verify:
+
+- identity
+- email
+- verification state
+- UNDER_REVIEW status
+- search
+- filtering
+- customer selection
+
+No manual customer creation should be necessary.
+
+---
+
+# 9. CUSTOMER DETAIL
+
+Open the new UNDER_REVIEW customer.
+
+Verify:
+
+- Wallet = `Not Provisioned`
+- Portfolio = `Not Provisioned`
+- authorization-required explanation displayed
+- balance adjustment controls hidden
+- P/L adjustment controls hidden
+- portfolio override controls hidden
+- Authorize Customer action visible
+
+No misleading zero-value financial state should be presented as an active account.
+
+---
+
+# 10. ADMIN APPROVAL
+
+Click:
+
+**Authorize Customer**
+
+Enter a legitimate non-empty approval reason.
+
+Verify:
+
+- Admin authenticated
+- SUPER_ADMIN role verified
+- recent MFA verified
+- customer is UNDER_REVIEW
+- approval reason required
+- transaction succeeds atomically
+
+Expected:
+
+`UNDER_REVIEW → ACTIVE`
+
+---
+
+# 11. PROVISIONING
+
+Immediately verify:
+
+- exactly one canonical wallet
+- exactly one canonical portfolio
+- correct customer ownership
+- correct initial state
+- audit event
+- approval reason
+- customer notification
+
+Repeat approval request.
+
+Expected:
+
+`409 Customer is already active`
+
+No duplicate wallet or portfolio.
+
+---
+
+# 12. ACCOUNT EVENT TRANSITION
+
+Return to the customer's browser session.
+
+Verify the existing authenticated `account-events` SSE mechanism detects the authorization change.
+
+Expected:
+
+```text
+UNDER_REVIEW
+      ↓
+Admin approval
+      ↓
+account event
+      ↓
+session/account refresh
+      ↓
+ACTIVE
+      ↓
+Dashboard
+```
+
+No five-second polling.
+
+No manual browser reload should be required if the existing architecture supports live transition.
+
+---
+
+# 13. CUSTOMER DASHBOARD
+
+Verify the newly ACTIVE customer can access:
+
+- Dashboard
+- wallet
+- portfolio
+- balances
+- buying power
+- equity
+- positions
+- orders
+- performance
+- history
+
+Financial values must remain server-authoritative.
+
+---
+
+# 14. LONG TRADE
+
+Execute:
+
+`BUY / LONG`
+
+Verify:
+
+- order created
+- correct customer ownership
+- position created
+- reservation applied
+- available balance updated
+- trading balance updated
+- Admin sees order
+- Admin sees position
+- Trade History reflects lifecycle
+
+---
+
+# 15. LONG P/L
+
+Use authoritative market pricing.
+
+Verify:
+
+```text
+Long P/L =
+(Current Bid - Entry Price) × Quantity
+```
+
+If Bid moves below entry:
+
+- unrealized P/L becomes negative
+
+If Bid moves above entry:
+
+- unrealized P/L becomes positive
+
+Do NOT force the result.
+
+---
+
+# 16. CLOSE LONG
+
+Execute:
+
+`SELL LONG`
+
+Verify:
+
+- authoritative Bid used
+- position closes atomically
+- `positions.pnl` persisted
+- realized P/L correct
+- available balance updated
+- wallet transaction created
+- accounting event created
+- audit record created
+- notification created where applicable
+- Admin Customer Detail updated
+- Trade History updated
+
+---
+
+# 17. SHORT TRADE
+
+Execute:
+
+`SELL / SHORT`
+
+Verify:
+
+- order created
+- position created
+- reservation
+- balances
+- Admin visibility
+- Trade History
+
+---
+
+# 18. SHORT P/L
+
+Verify:
+
+```text
+Short P/L =
+(Entry Price - Current Ask) × Quantity
+```
+
+Therefore:
+
+- Ask above entry → loss
+- Ask below entry → profit
+
+Again, market direction determines the result.
+
+No hidden loss mechanism.
+
+---
+
+# 19. CLOSE SHORT
+
+Execute:
+
+`BUY SHORT TO COVER`
+
+Verify:
+
+- authoritative Ask used
+- atomic settlement
+- persisted `positions.pnl`
+- balance update
+- wallet transaction
+- accounting event
+- audit event
+- Admin reflection
+- customer reflection
+- Trade History
+
+---
+
+# 20. ADMIN CLOSE
+
+Create another controlled test position.
+
+From Admin Customer Detail:
+
+Close the customer's position.
+
+The Admin must use the SAME core settlement engine as the customer close flow.
+
+Do not implement separate financial arithmetic for Admin.
+
+Verify:
+
+- Admin authorization
+- recent MFA
+- authoritative price
+- atomic settlement
+- persisted P/L
+- balance update
+- wallet transaction
+- accounting event
+- audit record
+- customer notification
+- Admin/customer state convergence
+
+---
+
+# 21. TWO-CUSTOMER ISOLATION
+
+Create a second customer.
+
+Customer A must never access Customer B's:
+
+- wallet
+- portfolio
+- balance
+- orders
+- positions
+- transactions
+- accounting events
+- notifications
+- operations
+
+Attempt direct API/RPC access using the wrong customer identifier.
+
+Expected:
+
+`403` or appropriately scoped `404`.
+
+Customer A must not be able to:
+
+- close B's position
+- alter B's balance
+- alter B's P/L
+- access B's transactions
+- approve B
+- access Admin functionality
+
+Repeat in reverse.
+
+---
+
+# 22. ADMIN CUSTOMER SCOPING
+
+Admin may access customer records only through the authorized Admin workflow.
+
+Verify selecting Customer A cannot accidentally display Customer B's:
+
+- wallet
+- portfolio
+- positions
+- orders
+- accounting
+- transactions
+- notifications
+
+Switch repeatedly between customers and confirm stale state is cleared.
+
+---
+
+# 23. FINANCIAL TABLE SECURITY
+
+Verify unauthenticated direct access remains blocked.
+
+Test:
+
+- portfolios
+- wallets
+- positions
+- orders
+- wallet transactions
+- accounting events
+- notifications
+- simulated operations
+- deposits
+- withdrawals
+- balance adjustments
+
+Expected:
+
+Unauthenticated → `401`
+
+Non-authorized authenticated user → `403`
+
+Never return sensitive financial data publicly.
+
+---
+
+# 24. ADMIN RPC SECURITY
+
+Test representative Admin RPCs.
+
+### Unauthenticated
+
+`401`
+
+### Authenticated non-Admin
+
+`403`
+
+### Admin without MFA
+
+`403 ADMIN_MFA_REQUIRED`
+
+### SUPER_ADMIN with recent verified MFA
+
+`200`
+
+The previous public `200` Admin RPC behavior must NOT return.
+
+---
+
+# 25. PUBLIC MARKET STREAM
+
+Verify anonymous market data still works.
+
+Anonymous access should expose ONLY:
+
+- global synthetic market prices
+- market-stream information intentionally designated public
+
+It must NOT expose:
+
+- customer accounts
+- wallets
+- portfolios
+- positions
+- orders
+- transactions
+- Admin data
+- account events
+- private financial data
+
+---
+
+# 26. RUNTIME ERROR CHECK
+
+Fresh browser.
+
+Check:
+
+- console
+- network
+- uncaught exceptions
+- failed requests
+- repeated requests
+- retry loops
+- SSE connections
+
+Expected:
+
+- no Admin MFA error cascade
+- no infinite retries
+- no repeated protected requests before MFA
+- no unexpected application exceptions
+
+Expected validation `400` responses are acceptable only when the test deliberately sends invalid input.
+
+They must not represent application crashes.
+
+---
+
+# 27. AUTOMATED TEST SUITE
+
+The current suite should be expanded beyond the previous 5/5 tests.
+
+At minimum test:
+
+- authentication
+- authorization
+- MFA
+- Admin RPC protection
+- financial table protection
+- UNDER_REVIEW
+- approval
+- provisioning
+- idempotency
+- LONG
+- SHORT
+- P/L profit
+- P/L loss
+- settlement
+- Admin close
+- cross-user isolation
+- concurrent approval
+- concurrent close
+- duplicate settlement
+- direct financial-write rejection
+
+Do not report tests as passing unless they actually execute.
+
+---
+
+# 28. PRODUCTION DATABASE
+
+Before publishing, verify the production database is actually available.
+
+The previous blocker was:
+
+`The production database ... is frozen.`
+
+and deployment showed:
+
+`get_visible_instruments` failing because the database endpoint was disabled.
+
+Verify now:
+
+- production database enabled
+- production DATABASE_URL correct
+- deployment can connect
+- required tables exist
+- required RPCs exist
+- migrations/schema are compatible
+- `get_visible_instruments` works
+- no database endpoint errors
+
+Do NOT point production at the development database.
+
+Do NOT delete or merge production financial records.
+
+Do NOT bypass the database freeze.
+
+If Replit requires a manual action to unfreeze/enable the production database, report the exact action rather than bypassing it.
+
+---
+
+# 29. PRODUCTION DEPLOYMENT SMOKE
+
+Only after the production database is genuinely available:
+
+Verify:
+
+- deployment starts
+- API starts
+- web starts
+- health works
+- readiness works
+- database connection works
+- public landing works
+- authentication works
+- protected Admin routes remain protected
+- market stream works
+
+Do not perform destructive financial tests against production.
+
+---
+
+# 30. FINAL SECURITY SEARCH
+
+Search the repository for:
+
+- `nova-public-admin`
+- `public admin`
+- `skipAuth`
+- `disableMFA`
+- `mfaVerified`
+- `is_admin`
+- `anonymous admin`
+- `test admin`
+- `development admin`
+- `bypass`
+- `Clerk disabled`
+- `middleware disabled`
+
+Review every occurrence.
+
+Any development/test bypass must be impossible in production.
+
+---
+
+# 31. FINAL VALIDATION
+
+Run:
+
+- workspace typecheck
+- API typecheck
+- frontend typecheck
+- API production build
+- frontend production build
+- ESLint if configured
+- automated tests
+- authorization tests
+- MFA tests
+- accounting tests
+- trading tests
+- settlement tests
+- concurrency tests
+- cross-user tests
+- git diff --check
+- API restart
+- web restart
+- `/api/health`
+- `/api/healthz`
+- public browser test
+- authenticated browser test
+- network inspection
+- console inspection
+
+---
+
+# 32. FINAL RELEASE MATRIX
+
+Return:
+
+| Area | Result | Evidence |
+|---|---|---|
+| Public Landing | | |
+| Public Market Data | | |
+| Public Admin Access | MUST BE DENIED | |
+| Public Dashboard Access | MUST BE DENIED | |
+| Clerk Login | | |
+| Clerk Signup | | |
+| Email Verification | | |
+| Admin MFA | | |
+| MFA Preflight | | |
+| Admin Data Gating | | |
+| UNDER_REVIEW | | |
+| Customer Approval | | |
+| Approval Reason | | |
+| Wallet Provisioning | | |
+| Portfolio Provisioning | | |
+| LONG | | |
+| SHORT | | |
+| Unrealized P/L | | |
+| Realized P/L | | |
+| Profit Settlement | | |
+| Loss Settlement | | |
+| Admin Close | | |
+| Accounting | | |
+| Trade History | | |
+| SSE | | |
+| Cross-User Isolation | | |
+| Admin RPC Security | | |
+| Financial Table Security | | |
+| Production Database | | |
+| Production Deployment | | |
+| Browser Console | | |
+| Network Errors | | |
+| Final Release Status | | |
+
+Use only:
+
+- PASS
+- FAIL
+- BLOCKED — MANUAL REQUIRED
+- BLOCKED — ENVIRONMENT
+- NOT APPLICABLE
+
+Never convert a blocked manual test into PASS.
+
+---
+
+# FINAL RELEASE RULE
+
+The application must NOT be declared production-ready if:
+
+- Admin is publicly accessible
+- Admin RPCs return 200 anonymously
+- financial tables are publicly readable
+- MFA is disabled
+- Clerk authentication is bypassed
+- production database remains frozen
+- authenticated customer lifecycle has not been tested
+- two-user isolation has not been tested
+
+The correct final architecture is:
+
+**Public Visitor**
+→ Public Landing / Global Market Data
+
+**Customer**
+→ Clerk Login
+→ UNDER_REVIEW
+→ Admin Authorization
+→ ACTIVE
+→ Dashboard
+→ Trading
+
+**Admin**
+→ Clerk Login
+→ SUPER_ADMIN
+→ Recent Verified MFA
+→ Admin Panel
+
+All sensitive financial operations remain server-authoritative, authenticated, authorized, auditable, and atomic.
+
+Do not remove security controls to make smoke tests pass.

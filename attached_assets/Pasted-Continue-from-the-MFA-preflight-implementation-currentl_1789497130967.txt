@@ -1,0 +1,350 @@
+Continue from the MFA preflight implementation currently being added.
+
+The confirmed root cause is:
+
+`AdminPanel` starts its protected data fan-out as soon as `profile.is_admin === true`, while MFA authorization is only discovered when individual protected requests execute.
+
+The intended fix is:
+
+`Authentication → Admin role → Server-side MFA preflight → Protected Admin data fan-out`
+
+Do not weaken or remove the server-side MFA/RBAC gate.
+
+## 1. Finish the implementation
+
+Verify the new server-side MFA preflight is:
+
+- authenticated
+- server-authoritative
+- Admin-aware
+- MFA-aware
+- impossible to spoof from the browser
+- completed before protected Admin queries begin
+
+The Admin data fan-out must NOT begin while MFA state is unresolved.
+
+It must also NOT begin when the preflight returns:
+
+`ADMIN_MFA_REQUIRED`
+
+or the equivalent existing authorization response.
+
+## 2. Verify the Admin state machine
+
+The Admin panel should distinguish:
+
+- authentication loading
+- non-Admin
+- Admin authorization loading
+- MFA required
+- MFA verified
+- genuine application error
+
+Expected flow:
+
+```text
+Clerk session
+    ↓
+Authenticated?
+    ↓
+Admin?
+    ↓
+MFA preflight
+    ↓
+ ┌───────────────┐
+ │               │
+Required       Verified
+ │               │
+ ↓               ↓
+MFA state     Start protected
+              data fan-out
+```
+
+Do not use `profile.is_admin` alone as permission to load protected data.
+
+## 3. Verify protected fan-out gating
+
+Before MFA verification, confirm the Admin panel does NOT request:
+
+- Customers
+- Deposit Requests
+- Withdrawal Requests
+- Notifications
+- Portfolios
+- Wallets
+- Operations
+- Reports
+- other sensitive Admin resources
+
+Do not merely hide the responses after requesting them.
+
+The requests themselves should not start.
+
+## 4. Verify the MFA error state
+
+When MFA is required, render exactly one clear state:
+
+**Administrator MFA required**
+
+Explain that the Admin must complete the required MFA verification before accessing sensitive Admin controls/data.
+
+Keep the existing:
+
+**Sign out and sign in with MFA**
+
+action if that is the established authentication flow.
+
+Do NOT simultaneously display:
+
+- Could not load customers
+- Could not load deposit requests
+- Could not load withdrawal requests
+- Could not load notifications
+
+when those requests were prevented by the MFA gate.
+
+## 5. Verify successful MFA
+
+When the server-side preflight confirms MFA is verified:
+
+- transition to authorized Admin state
+- enable the protected data fan-out
+- load Customers
+- load Deposit Requests
+- load Withdrawal Requests
+- load Notifications
+- load other protected Admin resources
+
+Verify they load normally.
+
+## 6. Verify preflight failure handling
+
+Test each separately.
+
+### Unauthenticated
+
+Expected:
+
+`401`
+
+Frontend should enter the existing unauthenticated flow.
+
+### Authenticated non-Admin
+
+Expected:
+
+appropriate authorization rejection.
+
+### Admin without MFA
+
+Expected:
+
+`403` / existing `ADMIN_MFA_REQUIRED` response.
+
+Frontend should show one MFA-required state.
+
+### Admin with verified MFA
+
+Expected:
+
+preflight succeeds and protected resources load.
+
+### Unexpected server error
+
+Expected:
+
+real error state.
+
+Do NOT classify every 403/500/network failure as MFA.
+
+## 7. Verify no request loop
+
+Use browser network diagnostics.
+
+Admin without MFA must not generate:
+
+- repeated Customers requests
+- repeated Deposits requests
+- repeated Withdrawals requests
+- repeated Notifications requests
+- infinite retries
+- repeated toasts
+- five-second polling
+
+There should be one authorization/preflight flow followed by the MFA-required state.
+
+## 8. Verify MFA transition
+
+If the current authentication architecture permits session transition without a full reload:
+
+1. Start as MFA-required.
+2. Complete MFA.
+3. Refresh/revalidate the server authorization state.
+4. Transition to MFA verified.
+5. Start protected data loading.
+6. Confirm Admin resources load.
+
+If the established Clerk flow requires sign-out/sign-in, preserve that behavior.
+
+Do not create a browser-only `mfaVerified=true` bypass.
+
+## 9. Verify Admin Customer Detail
+
+After successful MFA verification:
+
+- Customers loads
+- select customer
+- Customer Detail loads
+- identity loads
+- authorization status loads
+- provisioning state loads
+- wallet/portfolio loads
+- orders/positions load
+- accounting data loads
+- audit data loads
+
+Before MFA verification, none of the sensitive customer data should be fetched.
+
+## 10. Verify financial security
+
+Confirm that the fix does NOT change any server-side protection.
+
+Admin MFA must remain required for sensitive controls including:
+
+- balance adjustments
+- P/L adjustments
+- portfolio overrides
+- simulated operations
+- financial approvals
+- customer authorization where applicable
+- position closing where protected
+- other sensitive financial controls
+
+The frontend preflight is an optimization and state-management improvement.
+
+It is NOT the security boundary.
+
+The server remains the security boundary.
+
+## 11. Test the original screenshot scenario
+
+Fresh browser:
+
+1. Sign in as Admin without completing required MFA.
+2. Open Admin Panel.
+3. Confirm one MFA-required state.
+4. Confirm no generic Customers error.
+5. Confirm no Deposit Requests error.
+6. Confirm no Withdrawal Requests error.
+7. Confirm no Notifications error.
+8. Confirm no repeated failed API calls.
+9. Confirm the browser console has no application errors.
+
+Then complete the required MFA flow.
+
+10. Return to Admin.
+11. Confirm Customers loads.
+12. Confirm Deposit Requests loads.
+13. Confirm Withdrawal Requests loads.
+14. Confirm Notifications loads.
+15. Confirm Customer Detail loads.
+16. Confirm no runtime error cascade.
+
+## 12. Regression testing
+
+Run:
+
+- workspace typecheck
+- API typecheck
+- frontend typecheck
+- API production build
+- frontend production build
+- lint if available
+- automated tests if configured
+- git diff --check
+- API restart
+- web restart
+- `/api/health`
+- `/api/healthz`
+- fresh browser smoke test
+- browser console check
+- browser network check
+
+Fix any regression.
+
+## 13. Final report
+
+Return:
+
+### Root cause
+Confirm the original Admin protected-data fan-out occurred before MFA authorization was known.
+
+### Fix
+Describe the server-side MFA preflight and Admin data-loading gate.
+
+### Security
+Confirm server-side MFA/RBAC remains enforced.
+
+### Runtime result
+Confirm whether the screenshot's error cascade is gone.
+
+### Network result
+Confirm whether premature/repeated protected requests are gone.
+
+### Tests
+Provide:
+
+| Check | Result |
+|---|---|
+| Typecheck | |
+| API build | |
+| Frontend build | |
+| Lint | |
+| Tests | |
+| MFA preflight | |
+| Protected query gating | |
+| MFA-required UI | |
+| Customers | |
+| Deposits | |
+| Withdrawals | |
+| Notifications | |
+| Customer Detail | |
+| Network loop | |
+| Browser console | |
+| Health | |
+| Readiness | |
+
+Use only actual results.
+
+Do not claim live Clerk MFA passed unless it was actually completed.
+
+## Success condition
+
+The original screenshot scenario must behave as follows:
+
+### Admin without MFA
+
+**Administrator MFA required**
+
+One clear state.
+
+No protected data fan-out.
+
+No misleading "Could not load..." cascade.
+
+### Admin with MFA
+
+Protected Admin data loads normally.
+
+No runtime errors.
+
+No request loop.
+
+No security regression.
+
+After completing this, report whether the remaining release blockers are:
+
+- production database
+- live Clerk authentication/MFA
+- two-user browser validation
+- or actual engineering defects.

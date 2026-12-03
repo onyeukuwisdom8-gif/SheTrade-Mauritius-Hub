@@ -1,0 +1,172 @@
+NOVA TRADE — UNFREEZE PRODUCTION DATABASE AND RESUME FINAL RELEASE VALIDATION
+
+The codebase is already verified and must remain unchanged unless a genuine blocker is discovered.
+
+CURRENT VERIFIED STATE:
+- Working tree clean
+- Development database available
+- Production deployment active/public/autoscale
+- Successful production build
+- Release smoke: 23/23 PASS
+- Automated tests: 5/5 PASS
+- Workspace typecheck: PASS
+- git diff --check: PASS
+- Local API healthy
+- Protected unauthenticated endpoints correctly return 401
+- Browser console has no application runtime errors
+- Deployment Clerk requests return 200
+- Database-outage protection remains implemented
+- Idempotent Admin authorization remains implemented
+
+CURRENT BLOCKER:
+Production database is frozen.
+
+Reported error:
+PRODUCTION_DATABASE_ERROR:
+The production database for repl 8dea0b3d-35b9-45a6-b412-4572f2e64255 is frozen. Unfreeze it first.
+
+IMPORTANT:
+Do NOT:
+- modify application code merely to bypass this blocker
+- use the development database as production
+- reset production
+- replace production data
+- delete production data
+- fabricate credentials
+- bypass Clerk authentication
+- bypass Admin MFA
+- expose Admin APIs
+- weaken authorization
+- claim production readiness before live validation
+
+NEXT ACTION:
+
+1. Use the supported Replit Database/Publishing workflow to unfreeze or enable the production database.
+
+2. Once it is available, verify production connectivity.
+
+3. Re-publish using the normal supported Replit deployment workflow.
+
+4. Do NOT automatically accept destructive schema changes.
+   Review any migration/schema-diff prompt first.
+   Preserve existing production data.
+
+5. Verify production:
+   - database connectivity
+   - schema
+   - tables
+   - indexes
+   - constraints
+   - authorization policies
+   - wallets
+   - portfolios
+   - orders
+   - trades
+   - positions
+   - deposits
+   - withdrawals
+   - accounting events
+   - wallet transactions
+   - audit records
+   - notifications
+   - simulated operations
+
+6. Run the final live validation using legitimate test accounts:
+
+   CUSTOMER:
+   Sign up
+   → email verification
+   → UNDER_REVIEW
+   → restricted access
+
+   ADMIN:
+   Login
+   → SUPER_ADMIN authorization
+   → recent verified MFA
+   → Admin preflight
+   → Customers
+   → authorize customer
+   → required reason
+   → atomic wallet/portfolio provisioning
+   → ACTIVE
+
+7. Validate customer:
+   - dashboard
+   - balances
+   - wallet
+   - portfolio
+   - LONG trade
+   - LONG close
+   - SHORT trade
+   - SHORT cover
+   - trade history
+   - notifications
+
+8. Validate deposit:
+   - request
+   - Admin approval
+   - portfolio credit
+   - wallet synchronization
+   - signed wallet transaction
+   - CAPITAL_ALLOCATION accounting event
+   - request-ID idempotency
+
+9. Validate withdrawal:
+   - request
+   - Admin approval
+   - portfolio debit
+   - wallet synchronization
+   - negative signed wallet transaction
+   - WITHDRAWAL accounting event
+   - request-ID idempotency
+   - insufficient-funds protection
+
+10. Validate:
+    - accounting reconciliation
+    - balance adjustments
+    - simulated operations
+    - two-user isolation
+    - Admin customer scoping
+    - logout
+    - login
+    - reload/session persistence
+
+11. Confirm public security:
+    - no public Dashboard
+    - no public Admin Panel
+    - no public financial data
+    - no unauthenticated Admin RPC access
+    - no authentication/MFA bypass
+
+12. Re-run:
+    - release smoke
+    - automated tests
+    - workspace typecheck
+    - API typecheck
+    - frontend typecheck
+    - builds
+    - security regression search
+    - git diff --check
+
+13. Inspect production deployment logs.
+
+14. Only report PRODUCTION READY if:
+    - production DB is accessible
+    - production deployment is healthy
+    - critical authenticated browser flows actually passed
+    - accounting reconciliation passed
+    - two-user isolation passed
+    - Admin MFA passed
+    - no critical security blocker remains
+
+If the Replit UI requires a manual action that you cannot perform programmatically, DO NOT pretend it was completed.
+
+Instead report:
+
+BLOCKED ACTION:
+[exact Replit UI action required]
+
+CURRENT STATUS:
+NOT PRODUCTION READY
+
+After the database is legitimately enabled, continue automatically with the remaining validation rather than stopping after connectivity is restored.

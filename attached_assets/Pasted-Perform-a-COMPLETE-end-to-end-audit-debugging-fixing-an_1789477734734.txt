@@ -1,0 +1,738 @@
+Perform a COMPLETE end-to-end audit, debugging, fixing, and completion of the existing Nova Trade application.
+
+Do NOT rebuild the project from scratch.
+
+Do NOT replace the current architecture or branding.
+
+Preserve all working functionality.
+
+The objective is to make the entire existing application fully functional, data-consistent, secure, and production-ready.
+
+CRITICAL ISSUES TO FIX FIRST
+
+There are currently at least two major data-consistency problems:
+
+1. Some users successfully register/use the application but do NOT appear in the Admin Panel.
+2. A user can have approximately $10,000 available cash in the account, while the Trade Portal incorrectly displays $0.
+
+Fix both at the underlying architectural/data-flow level.
+
+Do NOT hard-code balances.
+Do NOT create fake users.
+Do NOT create duplicate users.
+Do NOT create fake financial records.
+Do NOT bypass authentication or authorization.
+
+---
+
+1. FIX USER REGISTRATION → ADMIN PANEL SYNCHRONIZATION
+
+Investigate the complete registration lifecycle:
+
+User signup
+→ "/registration/pending"
+→ authentication
+→ JIT provisioning
+→ "profiles"
+→ user/account creation
+→ Admin Panel
+→ "get_all_users"
+→ "get_user_detail"
+→ "admin_get_customers"
+
+The previous architecture used:
+
+- "handle_new_user"
+- "user_profiles"
+- "admin_get_user"
+
+Those are no longer the authoritative architecture after the PostgreSQL migration.
+
+The current architecture uses:
+
+- "/registration/pending"
+- "profiles"
+- "get_all_users"
+- "get_user_detail"
+- "admin_get_customers"
+
+Verify that every legitimate newly registered user is eventually represented in the authoritative "profiles" table.
+
+Investigate why users are missing
+
+Check for:
+
+- Signup succeeds but profile creation fails
+- JIT provisioning fails silently
+- Race condition between authentication and profile creation
+- Registration pending record never finalized
+- Profile creation requires fields that signup does not provide
+- Transaction rollback
+- Duplicate/unique constraint failures
+- Incorrect user ID mapping
+- Incorrect auth ID mapping
+- Incorrect email mapping
+- Incorrect tenant/account mapping
+- Wrong database/environment
+- Development vs production database mismatch
+- Admin query filtering users incorrectly
+- Pagination hiding users
+- Search/filter state hiding users
+- Cached Admin Panel data
+- Stale query results
+- Incorrect API response
+- Frontend mapping errors
+- Admin Panel loading only an initial subset
+- New users being created in another table
+- Failed background/JIT provisioning
+- Error handling that reports success even when provisioning failed
+
+Trace the actual data path rather than guessing.
+
+---
+
+2. GUARANTEE EVENTUAL ADMIN VISIBILITY
+
+After a legitimate user completes registration and authentication:
+
+The user must reliably appear in the Admin Panel without requiring a manual page reload.
+
+Implement this using the existing architecture.
+
+The Admin Panel should correctly refresh:
+
+- Users
+- Customers
+- User statistics
+- Relevant account counts
+
+Do not introduce excessive polling.
+
+If the application already has a 12-second refresh mechanism, make sure it correctly refreshes ALL relevant user/customer datasets.
+
+Where appropriate, use targeted query invalidation/refetch after registration rather than unnecessary full-page reloads.
+
+---
+
+3. HANDLE PARTIALLY PROVISIONED USERS
+
+The system must safely handle cases where:
+
+Authentication account exists
+
+but
+
+"profiles" record does not yet exist.
+
+Do not simply hide these users.
+
+Determine the intended JIT provisioning behavior and make it reliable.
+
+If a legitimate authenticated user is missing a profile:
+
+- Safely provision the missing profile when appropriate
+- Make the operation idempotent
+- Prevent duplicate profiles
+- Preserve the existing authenticated user ID
+- Do not overwrite legitimate existing profile data
+- Log the failure safely if automatic provisioning cannot occur
+- Return an appropriate application state instead of silently failing
+
+If "/registration/pending" is intended to bridge signup and authenticated JIT provisioning, verify the entire lifecycle works.
+
+---
+
+4. PREVENT DUPLICATE USERS
+
+Verify uniqueness and identity mapping.
+
+A user must not accidentally become:
+
+- Two profiles
+- Two customer records
+- Two accounts
+- Two administrative records
+
+Use the authoritative authentication/user ID as the primary identity relationship wherever appropriate.
+
+Do not use email alone when the architecture requires a stable user ID.
+
+---
+
+5. ADMIN PANEL USER LIST
+
+Audit "get_all_users".
+
+Verify:
+
+- It returns ALL legitimate users
+- It does not accidentally exclude newly registered users
+- Pagination works
+- Search works
+- Filtering works
+- Sorting works
+- Refresh works
+- Empty state works
+- Error state works
+- Loading state works
+
+Audit:
+
+"get_user_detail"
+
+and
+
+"admin_get_customers"
+
+for the same consistency.
+
+The Admin Panel must not show one population of users while customer management shows another unless there is a deliberate documented business rule.
+
+---
+
+6. FIX THE $10,000 → $0 TRADE PORTAL BUG
+
+Trace the authoritative balance through the entire application:
+
+Database
+→ account/ledger
+→ backend service
+→ API/RPC
+→ frontend query
+→ state/store
+→ Trade Portal
+→ displayed available cash
+→ order validation
+
+Find the exact point where the value becomes zero.
+
+Investigate:
+
+- Wrong user ID
+- Wrong account ID
+- Wrong portfolio ID
+- Wrong profile ID
+- Wrong wallet
+- Wrong environment
+- Wrong database
+- Incorrect API field
+- "cashBalance" vs "availableCash"
+- Decimal serialization
+- String-to-number conversion
+- Null fallback
+- "|| 0"
+- Stale state
+- Incorrect React query key
+- Cache issue
+- Race condition
+- Mock/demo data
+- Incorrect account selection
+- Loading state overwriting the actual value
+
+The Trade Portal must consume the same authoritative balance source as the rest of the application.
+
+NEVER hard-code "$10,000".
+
+NEVER manufacture a transaction or deposit to make the balance appear correct.
+
+If the authoritative ledger says $10,000, display $10,000.
+
+If the authoritative ledger says something else, display the authoritative value.
+
+---
+
+7. FINANCIAL DATA CONSISTENCY
+
+Audit every location where financial information is displayed:
+
+- Dashboard
+- Trade Portal
+- Portfolio
+- Account
+- Wallet
+- Buying power
+- Available cash
+- Withdrawable balance
+- Transaction history
+- Deposit screens
+- Withdrawal screens
+- Transfer screens
+- Order entry
+
+Ensure each value is correctly sourced and correctly labelled.
+
+If two values legitimately differ, clearly distinguish them.
+
+Never silently use one balance field as another.
+
+---
+
+8. COMPLETE ALL APPLICATION PAGES
+
+Inventory EVERY route in the application.
+
+For every route determine whether it is:
+
+- Complete
+- Partially complete
+- Placeholder
+- Broken
+- Missing
+- Using mock data
+- Using obsolete APIs
+- Using obsolete database tables
+- Missing backend functionality
+
+Complete every legitimate missing/unfinished page using the existing design system and architecture.
+
+Do not create unnecessary duplicate pages.
+
+Do not redesign the entire application.
+
+---
+
+9. AUDIT ALL CORE USER FLOWS
+
+Verify end-to-end functionality for:
+
+Authentication
+
+- Registration
+- Login
+- Logout
+- Session persistence
+- Session expiration
+- Protected routes
+- Password recovery
+- Email verification if configured
+- MFA if configured
+- Account recovery
+
+User
+
+- Profile
+- Settings
+- Security
+- Account information
+- Notifications
+
+Dashboard
+
+- Balances
+- Portfolio
+- Recent activity
+- Statistics
+- Refresh
+
+Trading
+
+- Trade Portal
+- Asset search
+- Market data
+- Asset details
+- Buy
+- Sell
+- Quantity validation
+- Price validation
+- Buying power validation
+- Order confirmation
+- Order history
+- Open orders
+- Cancel order
+- Positions
+- Portfolio
+
+Money
+
+- Deposits
+- Withdrawals
+- Transfers
+- Transaction history
+- Status tracking
+
+Administration
+
+- User list
+- Customer list
+- User details
+- Account management
+- Statistics
+- Administrative controls
+- Authorization
+- Refresh
+
+---
+
+10. AUDIT ALL APIs
+
+For every frontend API call:
+
+Verify:
+
+- Route exists
+- Correct HTTP method
+- Correct parameters
+- Correct authentication
+- Correct authorization
+- Correct validation
+- Correct database query
+- Correct response
+- Correct error handling
+- Correct frontend mapping
+
+Find API calls that still expect the old architecture.
+
+Remove/migrate obsolete references only after confirming they are genuinely unused.
+
+---
+
+11. DATABASE AUDIT
+
+Inspect the PostgreSQL schema and all application queries.
+
+Verify relationships between:
+
+- Authentication users
+- "profiles"
+- Accounts
+- Customers
+- Portfolios
+- Positions
+- Orders
+- Transactions
+- Balances
+- Registration/pending records
+
+Check:
+
+- Foreign keys
+- Unique constraints
+- Nullability
+- Decimal fields
+- Transaction handling
+- Race conditions
+- Idempotency
+
+Do not change schema unnecessarily.
+
+If a schema change is genuinely required, create the proper migration and update all affected code.
+
+---
+
+12. RUNTIME ERROR AUDIT
+
+Search and fix ALL real runtime problems across the application.
+
+Check:
+
+- Browser console
+- Server logs
+- API failures
+- Database errors
+- React errors
+- TypeScript errors
+- Null/undefined crashes
+- Promise failures
+- Failed network requests
+- Authentication errors
+- Authorization errors
+- Broken navigation
+- Broken forms
+- Broken modals
+- Broken tables
+- Broken refresh
+- Broken loading states
+
+Do not stop after fixing one error.
+
+Continue until the complete application has been audited.
+
+---
+
+13. REMOVE MOCK/DEMO DATA FROM PRODUCTION FLOWS
+
+Search for:
+
+- Hard-coded users
+- Hard-coded balances
+- Demo accounts
+- Fake transactions
+- Placeholder portfolio values
+- Fake order history
+- Static statistics
+- Development-only responses
+
+Do not remove legitimate seed/test infrastructure if it is intentionally required.
+
+But production user-facing financial functionality must use real application data.
+
+---
+
+14. STATE MANAGEMENT / REFRESH AUDIT
+
+Audit all dynamic data.
+
+Ensure updates propagate correctly after:
+
+- Signup
+- Login
+- Profile changes
+- Deposit
+- Withdrawal
+- Transfer
+- Trade
+- Order cancellation
+- Position changes
+- Admin changes
+- Customer changes
+
+Prevent stale state.
+
+Make query keys consistent.
+
+Use targeted invalidation/refetch where appropriate.
+
+Do not reload the entire browser unnecessarily.
+
+---
+
+15. SECURITY AUDIT
+
+Verify:
+
+- Authentication
+- RBAC
+- Admin authorization
+- User ownership checks
+- Session validation
+- Input validation
+- Financial authorization
+- IDOR protection
+- Secure cookies
+- Secret handling
+- No sensitive data in logs
+- No secrets exposed to frontend
+- Proper error handling
+
+Do not weaken any security control to make a feature work.
+
+---
+
+16. MOBILE + DESKTOP
+
+Test every major page on:
+
+- Desktop
+- Mobile
+
+Fix:
+
+- Overflow
+- Broken navigation
+- Unusable forms
+- Tables extending outside viewport
+- Buttons being inaccessible
+- Modal problems
+- Incorrect spacing
+- Broken responsive layouts
+
+Preserve the existing visual identity.
+
+---
+
+17. TEST THE USER REGISTRATION ISSUE SPECIFICALLY
+
+Create/execute a test flow:
+
+1. Create a new legitimate test user.
+2. Complete registration.
+3. Authenticate.
+4. Verify "/registration/pending" behavior.
+5. Verify JIT provisioning.
+6. Verify "profiles" record exists.
+7. Verify the user appears in "get_all_users".
+8. Verify the user appears in Admin Panel.
+9. Verify "get_user_detail".
+10. Verify "admin_get_customers".
+11. Refresh Admin Panel.
+12. Verify the user remains visible.
+13. Verify no duplicate profile/customer/account was created.
+14. Clean up the test user safely if it is a test-only record.
+
+Do NOT modify real customer financial records during testing.
+
+---
+
+18. TEST THE BALANCE ISSUE SPECIFICALLY
+
+Using a controlled test account/data path:
+
+1. Verify authoritative account balance.
+2. Load Dashboard.
+3. Record displayed available cash.
+4. Open Trade Portal.
+5. Verify displayed available cash.
+6. Open Portfolio.
+7. Verify displayed cash.
+8. Verify buying power.
+9. Refresh the page.
+10. Verify values remain correct.
+11. Verify logout/login does not change the value.
+
+The Trade Portal must never replace a valid balance with "$0" because of frontend initialization, stale state, or a failed secondary request.
+
+---
+
+19. PRODUCTION BUILD
+
+Run all available validation:
+
+- TypeScript
+- ESLint
+- Unit tests
+- Integration tests
+- API tests
+- Authentication tests
+- Database validation
+- Production build
+- "git diff --check"
+
+Fix failures rather than simply reporting them.
+
+Then restart the application using the correct production workflow and verify it starts cleanly.
+
+---
+
+20. FINAL END-TO-END SMOKE TEST
+
+Perform a complete smoke test covering:
+
+Registration
+→ Login
+→ Dashboard
+→ Account
+→ Trade Portal
+→ Portfolio
+→ Transactions
+→ Settings
+→ Logout
+
+Then:
+
+Admin Login
+→ Admin Dashboard
+→ Users
+→ Customers
+→ User Detail
+→ Refresh
+→ Search
+→ Filtering
+→ Authorization
+
+Confirm that newly registered users appear correctly.
+
+Confirm that the Trade Portal balance is correct.
+
+Confirm that no critical runtime errors remain.
+
+---
+
+21. FINAL PRODUCTION READINESS REQUIREMENT
+
+Do not declare the project production-ready merely because the build passes.
+
+The application is only READY when:
+
+- Users register successfully
+- Registered users are reliably provisioned
+- Every legitimate user appears in Admin Panel
+- Admin user/customer lists remain synchronized
+- User detail works
+- Authentication works
+- Authorization works
+- Financial data comes from authoritative sources
+- Trade Portal balance is correct
+- No hard-coded financial values exist
+- Core trading flows work
+- Transactions work
+- All required pages work
+- APIs work
+- Database queries work
+- Refresh/state synchronization works
+- Mobile UI works
+- Production build succeeds
+- Critical runtime errors are resolved
+- Security controls remain intact
+
+---
+
+FINAL REPORT
+
+At completion provide:
+
+FIXED
+
+Every significant bug fixed.
+
+USER REGISTRATION
+
+Exact root cause of users missing from Admin Panel and the permanent fix.
+
+BALANCE
+
+Exact root cause of Trade Portal displaying $0 and the permanent fix.
+
+PAGES
+
+Every completed/missing page.
+
+RUNTIME
+
+Every significant runtime error discovered and resolved.
+
+DATABASE/API
+
+Important database and API corrections.
+
+SECURITY
+
+Security issues discovered and resolved.
+
+TEST RESULTS
+
+Give exact pass/fail results for:
+
+- TypeScript
+- ESLint
+- Unit tests
+- Integration tests
+- API tests
+- Auth tests
+- Database validation
+- Production build
+- End-to-end smoke test
+
+REMAINING BLOCKERS
+
+List only genuine unresolved issues.
+
+FINAL STATUS
+
+Return exactly one:
+
+READY FOR PRODUCTION
+
+or
+
+NOT READY — BLOCKERS REMAIN
+
+If NOT READY, explain each blocker and the exact action required.
+
+IMPORTANT:
+Do not stop after the first bug.
+Do not rebuild the project.
+Do not hard-code balances.
+Do not fabricate users or transactions.
+Do not weaken security.
+Do not claim success without testing the actual end-to-end flows.
+Fix the underlying causes and make the existing application fully functional.

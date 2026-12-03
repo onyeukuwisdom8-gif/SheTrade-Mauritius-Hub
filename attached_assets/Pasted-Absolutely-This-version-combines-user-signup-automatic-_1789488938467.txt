@@ -1,0 +1,763 @@
+Absolutely. This version combines **user signup + automatic account provisioning + immediate appearance in the Admin Customer list**, including refresh/synchronization so Admin can see newly registered users without manually recreating or importing them.
+
+# NOVA TRADE — COMPLETE USER REGISTRATION + ADMIN CUSTOMER MANAGEMENT
+
+Continue from the current Nova Trade implementation.
+
+Build and fully activate the complete **new-user registration and account provisioning system**, and make sure every newly registered customer automatically appears in the **Admin Panel → Customers list**.
+
+Do not merely build the signup UI. Implement and verify the entire lifecycle:
+
+**Public Signup → Authentication → Verification → Profile → Customer Account → Portfolio → Wallet → User Dashboard → Admin Customer List**
+
+Preserve all existing authentication, trading, accounting, balance, wallet, portfolio, Admin, MFA, and security functionality.
+
+---
+
+# 1. PUBLIC USER SIGNUP
+
+Create a professional and clearly accessible:
+
+**Create Account / Sign Up**
+
+experience for ordinary Nova Trade users.
+
+Users should be able to register using the existing authentication provider.
+
+Use the existing authentication architecture. Do not create a second authentication system.
+
+Support the appropriate existing registration fields, such as:
+
+- Full Name
+- Email
+- Password
+- Password Confirmation
+
+Include:
+
+- Show/hide password
+- Password validation
+- Password confirmation validation
+- Clear validation messages
+- Loading state
+- Error state
+- Successful registration state
+- Existing-email handling
+- Mobile-responsive layout
+- Professional Nova Trade branding
+
+Provide clear navigation between:
+
+- Sign Up
+- Login
+- Password Recovery
+- Verification/Pending Registration
+
+---
+
+# 2. NEW USER AUTHENTICATION
+
+After successful signup:
+
+1. Authenticate the user through the existing authentication provider.
+2. Obtain the authenticated provider user identity.
+3. Never trust a client-supplied user ID for account ownership.
+4. Continue into the existing registration/provisioning flow.
+5. If verification is required, use the existing verification process.
+
+Do not:
+
+- store plaintext passwords
+- create fake authentication records
+- bypass authentication
+- expose authentication secrets
+- create duplicate authentication systems
+
+---
+
+# 3. AUTOMATIC ACCOUNT PROVISIONING
+
+Every newly authenticated user must automatically receive the required Nova Trade application records.
+
+Implement:
+
+```text
+New Authenticated User
+        ↓
+Profile
+        ↓
+Customer/User Account
+        ↓
+Canonical Portfolio
+        ↓
+Canonical Wallet
+        ↓
+User Dashboard
+```
+
+Provisioning must be automatic and idempotent.
+
+The user must NOT need an Admin to manually create their account.
+
+---
+
+# 4. IDEMPOTENT PROVISIONING
+
+If registration/provisioning executes multiple times because of:
+
+- callback retry
+- webhook retry
+- page refresh
+- network retry
+- duplicate request
+- user returning to the application
+
+the system must NOT create duplicate records.
+
+Prevent duplicate:
+
+- profiles
+- customer accounts
+- portfolios
+- wallets
+
+Reuse existing canonical records.
+
+Preserve existing balances and financial history.
+
+Use the existing deterministic canonical portfolio/wallet selection logic.
+
+---
+
+# 5. ADMIN CUSTOMER LIST — NEW USERS MUST APPEAR AUTOMATICALLY
+
+This is a critical requirement.
+
+Whenever a new user successfully completes registration and application provisioning, that customer must automatically appear in:
+
+**Admin Panel → Customers**
+
+or the existing equivalent customer-management section.
+
+The Admin customer list must use the authoritative application database.
+
+Do not require Admin to manually create or import the customer.
+
+The newly registered user should contain the appropriate:
+
+- Name
+- Email
+- User ID
+- Account ID where applicable
+- Account status
+- Verification status
+- Registration date
+- Last activity
+- Portfolio status
+- Wallet status
+- Balance information where already supported
+- Customer status
+
+Do not expose sensitive information unnecessarily.
+
+---
+
+# 6. ADMIN CUSTOMER LIST REFRESH
+
+Fix the current customer-list synchronization completely.
+
+After a new customer registers, the Admin Panel should reflect the new customer:
+
+### Preferred behavior
+
+If the Admin Panel is already open:
+
+```text
+New User Registers
+        ↓
+Account Provisioned
+        ↓
+Customer Created
+        ↓
+Admin Customer List Refresh/Invalidation
+        ↓
+New Customer Appears
+```
+
+Use the existing refresh/query invalidation/account-update architecture where possible.
+
+Do not require a full browser reload if the existing application architecture supports automatic refresh.
+
+If real-time infrastructure is not available, implement a safe short polling/refetch mechanism for the Customers list.
+
+Do not duplicate customers during refresh.
+
+---
+
+# 7. ADMIN CUSTOMER SEARCH
+
+Ensure newly registered customers are immediately searchable.
+
+Admin should be able to search by:
+
+- Name
+- Email
+- User ID
+- Account ID
+
+Support:
+
+- Filtering
+- Sorting
+- Pagination
+- Status
+- Verification state
+- Registration date
+
+A newly registered customer must appear in the correct position according to the selected sorting rule.
+
+---
+
+# 8. CUSTOMER DETAIL PAGE
+
+When Admin selects a newly registered customer, display the customer's account details.
+
+Include where supported:
+
+### Identity
+
+- Full name
+- Email
+- User ID
+- Account ID
+- Registration date
+- Last active time
+- Verification status
+- Account status
+
+### Financial state
+
+- Total Balance
+- Available Balance
+- Available Cash
+- Trading Balance
+- Reserved Funds
+- Equity
+- Buying Power
+- Realized P/L
+- Unrealized P/L
+
+### Activity
+
+- Orders
+- Open Positions
+- Closed Positions
+- Trades
+- Transactions
+- Accounting Events
+- Operations
+- Notifications
+- Audit Events
+
+All information must belong to the selected authenticated customer.
+
+---
+
+# 9. USER DASHBOARD AFTER SIGNUP
+
+After successful registration and provisioning, the user must automatically land on the correct Nova Trade user dashboard.
+
+Expected flow:
+
+```text
+SIGN UP
+↓
+AUTHENTICATION
+↓
+VERIFICATION IF REQUIRED
+↓
+ACCOUNT PROVISIONING
+↓
+PROFILE
+↓
+CUSTOMER ACCOUNT
+↓
+PORTFOLIO
+↓
+WALLET
+↓
+USER DASHBOARD
+```
+
+Do not redirect normal customers to Admin pages.
+
+---
+
+# 10. NEW USER DASHBOARD STATE
+
+The newly created account must load cleanly even if it has no trading activity.
+
+Display authoritative account fields:
+
+- Total Balance
+- Available Balance
+- Available Cash
+- Trading Balance
+- Reserved Funds
+- Equity
+- Buying Power
+- Realized P/L
+- Unrealized P/L
+
+If the account has no activity, show professional empty states:
+
+- No trades yet
+- No open positions
+- No transactions yet
+- No active operations
+
+Do not display:
+
+- HTTP 500
+- missing portfolio
+- missing wallet
+- undefined values
+- broken charts
+- fabricated transactions
+- fabricated returns
+
+---
+
+# 11. INITIAL FINANCIAL STATE
+
+Do not hard-code a starting balance.
+
+If Nova Trade's business rules require an initial platform allocation, use the existing **system-generated accounting engine**.
+
+For example:
+
+```text
+CAPITAL_ALLOCATION
+```
+
+must flow through the proper:
+
+```text
+Accounting Event
+→ Ledger
+→ Portfolio
+→ Wallet
+→ Dashboard
+```
+
+If no initial allocation is configured, initialize the account using the correct zero/empty financial state.
+
+Every financial credit must have an auditable source.
+
+---
+
+# 12. CUSTOMER → TRADING CONNECTION
+
+Once provisioning is complete, the new customer must be connected to the existing Trading Portal.
+
+Verify:
+
+```text
+Customer
+↓
+Canonical Portfolio
+↓
+Canonical Wallet
+↓
+Available Cash
+↓
+Buying Power
+↓
+Trading Portal
+```
+
+A customer must never see another customer's balance or portfolio.
+
+---
+
+# 13. NEW USER ORDER REFLECTION
+
+When a newly registered user places an order:
+
+```text
+User
+↓
+Order
+↓
+Position
+↓
+Portfolio
+↓
+Wallet
+↓
+Ledger
+↓
+Dashboard
+```
+
+The correct Admin customer must reflect the activity.
+
+Admin should be able to open the customer and see:
+
+- order
+- trade
+- position
+- transaction
+- balance change
+- P/L
+
+according to the existing functionality.
+
+---
+
+# 14. ADMIN ACTION → CUSTOMER REFLECTION
+
+When Admin performs an authorized action affecting a customer, synchronize the affected customer's account.
+
+Examples:
+
+- simulated capital allocation
+- operation return
+- operation loss
+- authorized adjustment
+- trade closure
+- refund
+- reversal
+- supported withdrawal workflow
+
+The user's dashboard must receive the updated authoritative state.
+
+Update/invalidate:
+
+- Dashboard
+- Portfolio
+- Positions
+- Trading Portal
+- Transactions
+- Trade History
+- Performance
+
+Also update:
+
+- Admin Customer detail
+- Admin transaction view
+- Audit log
+- User notification
+
+---
+
+# 15. ADMIN CLOSE TRADE
+
+Complete the Admin trading controls from the previous build requirements.
+
+Admin must be able to close an eligible customer position using the same core settlement engine as the user.
+
+For Long:
+
+**SELL LONG**
+
+For Short:
+
+**BUY SHORT TO COVER**
+
+Before confirmation show:
+
+- Instrument
+- Side
+- Quantity
+- Current authoritative price
+- Estimated P/L
+- Reserved funds
+- Customer
+
+Require explicit confirmation.
+
+After execution atomically:
+
+- close position
+- calculate final P/L
+- persist `positions.pnl`
+- release reserved funds
+- update portfolio
+- update wallet
+- update ledger
+- update accounting event where applicable
+- update trade history
+- create audit event
+- notify customer
+- synchronize customer dashboard
+
+Do not create a second settlement algorithm for Admin.
+
+---
+
+# 16. ADMIN CUSTOMER LIST REAL-TIME CONSISTENCY
+
+Ensure these events cause the Admin Customers list/detail views to refresh appropriately:
+
+- new registration
+- account provisioning
+- profile creation
+- portfolio creation
+- wallet creation
+- capital allocation
+- operation settlement
+- trade opening
+- trade closing
+- balance update
+- withdrawal
+- adjustment
+
+Use the existing event/query architecture instead of introducing unnecessary parallel state systems.
+
+---
+
+# 17. SECURITY / OWNERSHIP
+
+Strictly enforce ownership.
+
+User A must never be able to access:
+
+- User B's profile
+- User B's account
+- User B's wallet
+- User B's portfolio
+- User B's orders
+- User B's positions
+- User B's transactions
+
+Admin access must remain protected by existing:
+
+- authentication
+- authorization
+- RBAC
+- MFA/security requirements
+
+Do not trust user IDs supplied by the browser for authorization.
+
+---
+
+# 18. DATABASE DUPLICATE SAFETY
+
+Do not solve the registration problem by deleting existing data.
+
+Before creating records, check for existing canonical records.
+
+Use:
+
+- transactions
+- unique constraints where safe
+- deterministic selection
+- idempotency
+- locking where required
+
+The existing production database freeze remains in effect.
+
+Do not bypass it.
+
+Do not modify production financial records simply to make the test pass.
+
+---
+
+# 19. TEST THE COMPLETE NEW-USER FLOW
+
+Actually create a temporary test user in the development/test environment.
+
+Test:
+
+```text
+Open Signup
+↓
+Register
+↓
+Authenticate
+↓
+Verify if required
+↓
+Provision Account
+↓
+Create Profile
+↓
+Create Customer Account
+↓
+Create Portfolio
+↓
+Create Wallet
+↓
+Redirect to Dashboard
+↓
+Dashboard Loads
+↓
+Admin Customers List Refreshes
+↓
+New Customer Appears
+↓
+Admin Opens Customer
+↓
+Correct Account Details Display
+```
+
+Then test duplicate provisioning.
+
+Run provisioning twice and verify:
+
+- one profile
+- one customer account
+- one portfolio
+- one wallet
+- no duplicate financial records
+
+---
+
+# 20. TEST USER → ADMIN SYNCHRONIZATION
+
+Create a development test customer.
+
+Place a test order.
+
+Verify Admin sees:
+
+- customer
+- order
+- position
+- balance state
+
+Close the test position.
+
+Verify Admin sees:
+
+- closed position
+- realized P/L
+- updated balance
+- transaction
+- audit event
+
+Verify the user sees the same authoritative state.
+
+---
+
+# 21. SECURITY TESTS
+
+Verify:
+
+- signup works for unauthenticated users
+- duplicate email is handled correctly
+- unauthenticated Admin APIs return 401
+- ordinary users cannot access Admin APIs
+- User A cannot access User B
+- User A cannot modify User B
+- user cannot fabricate account ownership
+- user cannot fabricate balances
+- user cannot fabricate P/L
+- user cannot close another user's position
+- Admin permissions remain enforced
+
+---
+
+# 22. BUILD AND RUNTIME VERIFICATION
+
+Run:
+
+- TypeScript
+- ESLint
+- frontend production build
+- API production build
+- API restart
+- health check
+- signup test
+- login test
+- provisioning test
+- duplicate provisioning test
+- dashboard test
+- Admin Customers test
+- Admin customer detail test
+- trading test
+- Admin close-trade test
+- synchronization test
+- authorization tests
+- mobile rendering
+- browser runtime error check
+- `git diff --check`
+
+---
+
+# 23. FINAL SUCCESS CRITERIA
+
+Do not mark this task complete unless this works:
+
+### Customer registration
+
+**User creates account → account actually exists**
+
+### Application provisioning
+
+**Authenticated user → profile + customer account + portfolio + wallet**
+
+### User experience
+
+**New customer → correct User Dashboard**
+
+### Admin experience
+
+**New customer → automatically appears in Admin → Customers**
+
+### Customer details
+
+**Admin opens customer → correct account/trading/financial information**
+
+### Trading
+
+**Customer places order → Admin sees it**
+
+### Closing
+
+**Customer or Admin closes eligible trade → settlement completes**
+
+### Synchronization
+
+**Settlement → balance/ledger/P&L update → user dashboard + Admin customer view update**
+
+---
+
+# ABSOLUTE RULE
+
+Do not merely report that signup needs to be implemented.
+
+**BUILD IT, CONNECT IT, TEST IT, AND FIX ANY FAILURES FOUND.**
+
+The final Nova Trade registration architecture must be:
+
+```text
+PUBLIC SIGNUP
+      ↓
+AUTHENTICATION
+      ↓
+VERIFICATION
+      ↓
+IDEMPOTENT PROVISIONING
+      ↓
+PROFILE
+      ↓
+CUSTOMER ACCOUNT
+      ↓
+CANONICAL PORTFOLIO
+      ↓
+CANONICAL WALLET
+      ↓
+USER DASHBOARD
+      ↕
+TRADING / ORDERS / POSITIONS
+      ↕
+ACCOUNTING / LEDGER
+      ↕
+ADMIN CUSTOMER MANAGEMENT
+```
+
+A newly registered customer must automatically become visible in the Admin Panel's **Customers** list, without Admin manually creating the account.
+
+Preserve all existing financial hardening and security controls and do not declare production-ready while critical production database reconciliation or financial testing blockers remain unresolved.

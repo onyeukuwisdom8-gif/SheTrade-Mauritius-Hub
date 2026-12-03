@@ -1,0 +1,816 @@
+This report is actually useful: **the application code is largely in place, but the environment/release process is now the blocker.** I would not ask Replit to keep “building features” blindly. The next phase should focus on **unfreezing/validating the production database, completing missing test infrastructure, and preparing a controlled authenticated release test**.
+
+Paste this into Replit:
+
+# Nova Trade — Production Database Recovery, Test Infrastructure & Final Release Gate
+
+Continue from the current Nova Trade state.
+
+The application has completed the major authorization, Admin, accounting, trading, and security implementation work. The latest release validation identified environmental and release-validation blockers.
+
+DO NOT rebuild working functionality.
+
+DO NOT weaken authorization.
+
+DO NOT bypass the production database freeze.
+
+DO NOT fabricate authenticated Clerk results.
+
+DO NOT modify, delete, merge, or reset financial records merely to make validation pass.
+
+The goal of this phase is to remove every SAFE and AUTOMATABLE blocker and leave only genuinely manual release actions.
+
+---
+
+# 1. FIRST: FULL CURRENT-STATE AUDIT
+
+Before making changes, inspect the repository and determine the actual current state of:
+
+- database configuration
+- production database configuration
+- migrations
+- Drizzle schema
+- RPCs
+- financial compatibility APIs
+- Clerk authentication
+- account authorization
+- Admin RBAC
+- Admin MFA
+- customer provisioning
+- trading
+- positions
+- P/L
+- settlement
+- accounting events
+- wallet transactions
+- simulated operations
+- audit logs
+- notifications
+- SSE account events
+- Admin Customer Detail
+- Admin Customer list
+- test configuration
+- lint configuration
+- build configuration
+
+Preserve the existing architecture wherever possible.
+
+---
+
+# 2. PRODUCTION DATABASE — DO NOT BYPASS THE FREEZE
+
+The current blocker is:
+
+`The production database ... is frozen. Unfreeze it first.`
+
+The deployment logs also show:
+
+`get_visible_instruments` failing because the production database endpoint is disabled.
+
+Determine exactly where this freeze is coming from.
+
+Inspect:
+
+- Replit database configuration
+- deployment database configuration
+- DATABASE_URL wiring
+- production environment variables
+- deployment environment
+- database provider state
+- application startup configuration
+- migration configuration
+- runtime database client
+- any environment-specific database switching
+
+Determine whether the database is:
+
+A. intentionally frozen by the platform,
+B. unavailable because production deployment is not attached to the database,
+C. disabled because of configuration,
+D. waiting for a manual Replit action,
+E. incorrectly configured in the application.
+
+Do NOT attempt to bypass a platform/database freeze from application code.
+
+Do NOT replace the production database with development data.
+
+Do NOT point production at the development database merely to make deployment pass.
+
+If Replit requires a manual operator action such as:
+
+- unfreeze database
+- enable production database
+- attach production database
+- provision production database
+- enable database endpoint
+
+report that exact action.
+
+If the platform provides a safe CLI/API workflow for enabling it, use it only if it does not risk existing data.
+
+---
+
+# 3. PRODUCTION DATABASE CONNECTION VALIDATION
+
+Once the production database is safely available, verify connectivity using read-only checks first.
+
+Confirm:
+
+- connection succeeds
+- schema exists
+- expected tables exist
+- RPCs exist
+- required indexes exist
+- required constraints exist
+- migrations are consistent
+- deployment can reach the database
+
+Inspect, without exposing sensitive values:
+
+- database connectivity
+- table existence
+- migration/version state
+- critical constraints
+- critical unique indexes
+
+Pay particular attention to:
+
+- portfolios
+- wallets
+- positions
+- orders
+- trades
+- wallet transactions
+- accounting events
+- simulated operations
+- audit events
+- notifications
+- customers/users
+- deposits
+- withdrawals
+
+Do not modify production records during this inspection.
+
+---
+
+# 4. PRODUCTION SCHEMA SAFETY
+
+If production schema is behind the current application schema:
+
+Identify the exact migration difference.
+
+Do NOT automatically run destructive migrations.
+
+For every migration, classify:
+
+- additive/safe
+- potentially destructive
+- data-transforming
+- requires manual review
+
+Safe additive migrations may be applied only if the deployment workflow explicitly supports them and doing so cannot damage existing financial data.
+
+Anything involving:
+
+- deletion
+- merge
+- recreation
+- destructive type changes
+- financial record transformation
+
+must be reported for manual review.
+
+---
+
+# 5. FIX DATABASE CONFIGURATION, NOT DATABASE DATA
+
+If the production deployment is pointing to the wrong database configuration, correct the configuration.
+
+If DATABASE_URL or equivalent runtime wiring is incorrect, fix the environment/configuration.
+
+If the deployment expects an AWS Data API configuration while the actual configured database uses a different driver, reconcile the Drizzle tooling configuration with the real database architecture.
+
+Do NOT fabricate AWS Data API credentials.
+
+Do NOT add fake database credentials.
+
+Do NOT change production database architecture solely to satisfy `drizzle-kit check`.
+
+---
+
+# 6. DRIZZLE CHECK
+
+Current result:
+
+`drizzle-kit check` is blocked because the configured driver reports missing AWS Data API database configuration.
+
+Determine whether `drizzle-kit check` is actually appropriate for this project.
+
+Inspect:
+
+- drizzle.config
+- database driver
+- migration strategy
+- DATABASE_URL
+- schema location
+- migration location
+
+If the project does not use AWS Data API:
+
+DO NOT invent AWS Data API configuration.
+
+Instead configure the correct Drizzle workflow for the actual database driver, or document why `drizzle-kit check` is not applicable.
+
+The final report must distinguish:
+
+- application/database correctness
+- tooling-specific validation
+
+---
+
+# 7. ESLINT
+
+Current result:
+
+ESLint executable/configuration is unavailable.
+
+Inspect:
+
+- package.json
+- workspace package manifests
+- pnpm lockfile
+- ESLint config
+- scripts
+- workspace configuration
+
+Determine whether ESLint is:
+
+- missing as a dependency
+- configured incorrectly
+- intentionally absent
+- available under another workspace package
+- incompatible with the current project setup
+
+If ESLint is expected, safely install/configure the correct project-compatible version and configuration.
+
+Do not make unrelated lint rewrites.
+
+Then run lint across all relevant packages.
+
+If ESLint is intentionally not part of this workspace, document that clearly instead of pretending lint passed.
+
+---
+
+# 8. BUILD A REAL TEST INFRASTRUCTURE
+
+The current workspace reports:
+
+`No test scripts or test runner are configured.`
+
+This is now a release-quality gap.
+
+Inspect the existing codebase and choose the smallest appropriate test architecture compatible with the existing TypeScript/Node/React/pnpm workspace.
+
+Prefer an established test runner already compatible with the project dependencies.
+
+Do not introduce an unnecessarily large testing framework.
+
+Add test scripts to the appropriate package/workspace configuration.
+
+At minimum create automated coverage for:
+
+## Authorization
+
+- unauthenticated access
+- UNDER_REVIEW access
+- ACTIVE access
+- SUSPENDED access
+- Admin authorization
+- Admin MFA requirement
+
+## Customer approval
+
+- UNDER_REVIEW → ACTIVE
+- missing approval reason
+- whitespace-only reason
+- already ACTIVE → 409
+- unauthorized Admin
+- concurrent approval
+- idempotent approval
+
+## Provisioning
+
+- canonical wallet
+- canonical portfolio
+- duplicate prevention
+- concurrent provisioning
+
+## Trading
+
+- BUY/LONG
+- SELL/SHORT
+- close LONG
+- close SHORT
+- insufficient funds
+- invalid quantity
+- invalid instrument
+- stale/invalid pricing
+- duplicate order submission
+
+## P/L
+
+Test deterministic fixtures:
+
+LONG:
+
+`(Current Bid - Entry Price) × Quantity`
+
+SHORT:
+
+`(Entry Price - Current Ask) × Quantity`
+
+Test both:
+
+- profit
+- loss
+
+Use controlled test market prices.
+
+Do NOT force a real customer's outcome.
+
+## Settlement
+
+Verify:
+
+- persisted `positions.pnl`
+- wallet balances
+- portfolio balances
+- wallet transaction
+- accounting event
+- audit record
+- notification where applicable
+
+## Concurrency
+
+Test:
+
+- concurrent close
+- concurrent approval
+- concurrent provisioning
+- duplicate settlement
+- duplicate order
+- balance mutation race
+
+## Cross-user security
+
+User A cannot access or mutate User B's:
+
+- wallet
+- portfolio
+- positions
+- orders
+- transactions
+- accounting events
+- notifications
+- operations
+
+Admin customer-scoped APIs must also remain correctly scoped.
+
+---
+
+# 9. FINANCIAL INVARIANTS
+
+Create tests for important accounting invariants.
+
+Examples:
+
+### Reservation
+
+Opening a trade must reserve the correct available amount.
+
+### Release
+
+Closing/releasing the trade must correctly release reserved funds.
+
+### Profit
+
+A profitable close must increase the appropriate balance by the realized profit.
+
+### Loss
+
+A losing close must decrease the appropriate balance by the realized loss.
+
+### No double settlement
+
+The same position cannot settle twice.
+
+### No duplicate provisioning
+
+The same customer cannot receive multiple canonical wallets or portfolios.
+
+### No silent mutation
+
+Financial balances must not change without an authoritative financial event.
+
+Tests should compare:
+
+- portfolio
+- wallet
+- wallet transactions
+- accounting events
+- positions
+
+and ensure they remain internally consistent.
+
+---
+
+# 10. MARKET-BASED P/L TEST FIXTURES
+
+Create deterministic test-only pricing fixtures.
+
+Example:
+
+LONG:
+
+Entry = 100
+Bid = 90
+Quantity = 1
+
+Expected:
+
+`-10`
+
+LONG profit:
+
+Entry = 100
+Bid = 110
+Quantity = 1
+
+Expected:
+
+`+10`
+
+SHORT:
+
+Entry = 100
+Ask = 110
+Quantity = 1
+
+Expected:
+
+`-10`
+
+SHORT profit:
+
+Entry = 100
+Ask = 90
+Quantity = 1
+
+Expected:
+
+`+10`
+
+These are TEST FIXTURES only.
+
+Never introduce code that forces a production customer's trade to lose.
+
+Never give Admin a hidden mechanism to manipulate a market outcome.
+
+---
+
+# 11. DIRECT FINANCIAL TABLE ACCESS
+
+Verify the newly implemented protection.
+
+Direct writes through compatibility table APIs must remain disabled for financial tables, including Admin sessions.
+
+Verify:
+
+- unauthenticated → 401
+- unauthorized → 403
+- UNDER_REVIEW → blocked
+- financial writes → rejected
+- valid mutations → only through approved RPC/settlement paths
+
+Check all financial tables, not only one endpoint.
+
+---
+
+# 12. ACCOUNT EVENT SSE
+
+Verify the new SSE workflow.
+
+The review screen must:
+
+- authenticate correctly
+- subscribe to account events
+- receive authorization state changes
+- refresh safely after approval
+- disconnect on logout/unmount
+- reconnect safely if appropriate
+- avoid duplicate subscriptions
+
+Test:
+
+UNDER_REVIEW
+→ Admin approval
+→ account event
+→ customer refresh
+→ ACTIVE
+→ dashboard
+
+No five-second polling should be reintroduced.
+
+---
+
+# 13. ADMIN CUSTOMER WORKFLOW
+
+Automate everything possible:
+
+1. Create test customer.
+2. Confirm UNDER_REVIEW.
+3. Confirm not provisioned.
+4. Approve with reason.
+5. Confirm ACTIVE.
+6. Confirm wallet.
+7. Confirm portfolio.
+8. Confirm audit record.
+9. Confirm notification.
+10. Confirm idempotent repeated approval.
+11. Confirm customer list updates.
+12. Confirm Customer Detail updates.
+
+Use isolated test fixtures.
+
+Never use existing real financial customers as disposable test records.
+
+---
+
+# 14. AUTHENTICATED CLERK BROWSER TEST
+
+Determine whether the repository/environment has any legitimate way to run an authenticated browser test.
+
+If browser automation is available, use it.
+
+If Clerk verification requires an external email interaction unavailable to the environment, do not fake it.
+
+If automation cannot perform:
+
+- signup
+- email verification
+- authenticated session creation
+- Admin MFA
+- two-user session testing
+
+mark those exact steps:
+
+`MANUAL REQUIRED`
+
+Do not mark them PASS.
+
+Prepare the exact manual test procedure.
+
+---
+
+# 15. TWO-USER TEST
+
+Where automated authentication is available, create:
+
+Customer A
+Customer B
+
+Verify:
+
+- A cannot see B
+- A cannot mutate B
+- B cannot see A
+- B cannot mutate A
+- Admin can inspect each separately
+- Admin Customer Detail never leaks data between selections
+
+If Clerk prevents automated account creation, leave this as a manual release test.
+
+---
+
+# 16. ADMIN MFA
+
+Verify existing MFA/RBAC implementation.
+
+Automate all server-side authorization tests possible.
+
+Confirm:
+
+- ADMIN without required MFA cannot access protected sensitive controls
+- ADMIN with verified MFA session can access them
+- recovery-code flow remains correctly enforced
+- non-Admin cannot impersonate Admin
+- MFA state cannot be trusted solely from client input
+
+If live Clerk MFA requires a browser interaction, leave final confirmation as MANUAL REQUIRED.
+
+---
+
+# 17. PRODUCTION DEPLOYMENT SMOKE TEST
+
+After the production database is safely enabled/configured:
+
+Deploy only through the normal Replit production workflow.
+
+Immediately verify:
+
+- application starts
+- database connects
+- `/api/health`
+- `/api/healthz`
+- visible instruments
+- authentication
+- public landing page
+- no startup exceptions
+- no database endpoint errors
+
+Do not perform destructive financial tests against production.
+
+Use a controlled test account only if the production test procedure is explicitly safe and authorized.
+
+---
+
+# 18. SECURITY REGRESSION
+
+Before release, inspect for:
+
+- IDOR
+- missing ownership checks
+- client-only authorization
+- direct financial table writes
+- Admin privilege escalation
+- missing MFA gate
+- duplicate mutation
+- replayable mutation
+- race conditions
+- stale authorization
+- stale financial values
+- arbitrary customer IDs
+- unsafe portfolio/wallet selection
+
+Every financial endpoint must derive authorization from the authenticated server-side identity.
+
+Never trust:
+
+- user ID supplied by browser
+- portfolio ID supplied by browser
+- wallet ID supplied by browser
+- Admin/customer relationship supplied by browser
+
+Validate ownership and authorization server-side.
+
+---
+
+# 19. FINAL VALIDATION COMMANDS
+
+Run every applicable command already defined by the workspace.
+
+At minimum:
+
+- typecheck
+- frontend typecheck
+- API build
+- frontend build
+- lint
+- database/schema validation
+- automated tests
+- authorization tests
+- trading tests
+- settlement tests
+- accounting tests
+- concurrency tests
+- security tests
+- git diff --check
+- API restart
+- web restart
+- health
+- readiness
+- browser smoke test
+
+Do not report a command as PASS if it was not actually executed.
+
+---
+
+# 20. FINAL RELEASE MATRIX
+
+Return:
+
+| Area | Status | Evidence |
+|---|---|---|
+| Signup | | |
+| Clerk Verification | | |
+| UNDER_REVIEW | | |
+| Review Screen | | |
+| Account SSE | | |
+| Admin Customer List | | |
+| Customer Detail | | |
+| Admin Approval | | |
+| Approval Reason | | |
+| MFA/RBAC | | |
+| Wallet Provisioning | | |
+| Portfolio Provisioning | | |
+| LONG | | |
+| SHORT | | |
+| Unrealized P/L | | |
+| Realized P/L | | |
+| Profit Settlement | | |
+| Loss Settlement | | |
+| Admin Close | | |
+| Trade History | | |
+| Accounting | | |
+| Simulated Operations | | |
+| Cross-User Isolation | | |
+| Concurrency | | |
+| Direct Financial Writes | | |
+| Production Database | | |
+| Drizzle Validation | | |
+| ESLint | | |
+| Automated Test Suite | | |
+| Production Deployment | | |
+| Authenticated Clerk Lifecycle | | |
+| Final Release Readiness | | |
+
+Use ONLY:
+
+- PASS
+- FAIL
+- BLOCKED — MANUAL REQUIRED
+- BLOCKED — ENVIRONMENT
+- NOT APPLICABLE
+
+---
+
+# 21. CRITICAL RELEASE RULE
+
+Do NOT say:
+
+"Ready to publish"
+
+while the production database is frozen.
+
+Do NOT say:
+
+"Authenticated lifecycle passed"
+
+without actually completing the Clerk lifecycle.
+
+Do NOT say:
+
+"Two-user isolation passed"
+
+without actually testing two authenticated identities.
+
+Do NOT say:
+
+"Production database verified"
+
+while the database endpoint remains disabled.
+
+Do NOT fabricate production data.
+
+Do NOT use development data as production data.
+
+Do NOT disable security checks to make deployment succeed.
+
+---
+
+# 22. STOP CONDITION
+
+At the end, the project should be in one of these states:
+
+### STATE A — RELEASE READY
+
+All automated checks PASS and the remaining manual Clerk/browser checklist is either completed successfully or is the only explicitly documented release action.
+
+### STATE B — MANUAL RELEASE ACTION REQUIRED
+
+All safe automated work is complete, but one or more genuine external actions remain, such as:
+
+- unfreeze production database
+- complete Clerk email verification
+- complete Admin MFA
+- execute two authenticated browser sessions
+
+Provide exact instructions.
+
+### STATE C — ENGINEERING BLOCKER
+
+A real application defect remains.
+
+Identify:
+
+- exact defect
+- affected code path
+- severity
+- attempted fix
+- remaining work
+
+Do not stop merely because the current automated environment cannot perform Clerk interaction.
+
+The objective is to eliminate every engineering blocker while preserving financial integrity and security.
+
+**One important point:** the report says “ready to publish” in the sense that the *code work* is substantially complete, but its own evidence contradicts a production release: **the production DB is frozen and deployment is already showing database errors.** So your next action should be fixing the production database/environment state—not publishing over it.

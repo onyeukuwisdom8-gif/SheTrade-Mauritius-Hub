@@ -1,0 +1,858 @@
+This is the correct direction. The next step should **complete the real user lifecycle in the browser**, so a newly signed-up user appears in Admin Customers as **UNDER REVIEW**, Admin can approve them, and only then does the user receive the portfolio/wallet and access to trading.
+
+Use this as the next Replit prompt:
+
+# NOVA TRADE — COMPLETE USER AUTHORIZATION & TRADING LIFECYCLE
+
+Continue from the current implementation. Do not rebuild working systems.
+
+The authorization workflow is now implemented:
+
+**New Clerk User → UNDER_REVIEW → Admin Customers → Admin Approval → ACTIVE → Wallet + Portfolio Provisioning → Dashboard → Trading**
+
+Now complete and verify this lifecycle end-to-end in the actual browser.
+
+The objective is to make the application operate as one seamless, professional, secure system.
+
+---
+
+# 1. NEW USER SIGNUP
+
+A normal visitor must be able to create a Nova Trade account from the public application.
+
+Implement/verify:
+
+**Create Account → Clerk Registration → Authentication → Application Profile → UNDER_REVIEW**
+
+Do not require Admin to manually create the user.
+
+The authenticated user's identity must come from Clerk.
+
+Do not trust a browser-supplied user ID.
+
+---
+
+# 2. AUTOMATIC UNDER_REVIEW STATUS
+
+Immediately after a new non-admin user completes registration:
+
+Set application authorization status to:
+
+`UNDER_REVIEW`
+
+The user must NOT automatically become `ACTIVE`.
+
+While `UNDER_REVIEW`:
+
+- Do not create wallet.
+- Do not create portfolio.
+- Do not create trading account resources that should only exist after approval.
+- Do not expose financial balances.
+- Do not expose valuation data.
+- Do not allow trading.
+- Do not allow order creation.
+- Do not allow position closing.
+- Do not allow transfers.
+- Do not allow deposits.
+- Do not allow withdrawals.
+- Do not allow simulated financial operations.
+- Do not allow balance mutations.
+- Do not allow indirect financial mutations through alternate endpoints.
+
+Preserve the existing server-side authorization checks.
+
+---
+
+# 3. USER REVIEW SCREEN
+
+After login, an under-review customer should see a polished status page.
+
+Display:
+
+**Account Under Review**
+
+Explain clearly that the account has been received and is awaiting authorization.
+
+Do NOT display:
+
+- fake balance
+- fake portfolio
+- fake trading results
+- fake deposit
+- fake investment return
+- misleading financial activity
+
+Provide a clear logout/navigation option.
+
+The page must work on:
+
+- desktop
+- tablet
+- mobile
+
+---
+
+# 4. ADMIN CUSTOMERS LIST
+
+Every newly registered user must automatically appear in:
+
+**Admin → Customers**
+
+with:
+
+`UNDER REVIEW`
+
+The Admin list must show appropriate information such as:
+
+- Name
+- Email
+- Customer/User ID
+- Registration date
+- Account status
+- Verification state
+- Last activity
+
+Add filtering:
+
+- All
+- Under Review
+- Active
+- Suspended
+- Other existing statuses
+
+The new customer must become searchable immediately after registration.
+
+---
+
+# 5. ADMIN CUSTOMER DETAIL
+
+When Admin opens an under-review customer, show:
+
+### Identity
+
+- Name
+- Email
+- Clerk identity
+- Verification state
+- Registration date
+- User ID
+
+### Authorization
+
+- Current status
+- `UNDER_REVIEW`
+- Approval controls
+
+### Provisioning
+
+Clearly show:
+
+- Wallet: Not Provisioned
+- Portfolio: Not Provisioned
+- Trading Access: Disabled
+
+Do not display nonexistent financial balances as if they exist.
+
+---
+
+# 6. ADMIN APPROVAL
+
+Implement/verify the existing Admin approval workflow.
+
+Admin must explicitly approve the customer.
+
+Approval must require:
+
+- authenticated Admin
+- appropriate RBAC permission
+- existing MFA/security requirements
+- explicit confirmation
+- required audit reason
+
+Confirmation should clearly state:
+
+> Approving this customer will activate the account and provision the required trading resources.
+
+Do not approve accidentally through a single uncontrolled click.
+
+---
+
+# 7. ATOMIC APPROVAL
+
+Approval must be atomic.
+
+The authorization process should safely perform:
+
+```text id="3y6xjc"
+UNDER_REVIEW
+      ↓
+ADMIN APPROVAL
+      ↓
+ACTIVE
+      ↓
+PROFILE/ACCOUNT VALIDATION
+      ↓
+CANONICAL PORTFOLIO
+      ↓
+CANONICAL WALLET
+      ↓
+TRADING ACCESS
+```
+
+If provisioning fails, do not leave the account appearing fully active while required resources are missing.
+
+Use the existing idempotent and concurrency-safe provisioning logic.
+
+---
+
+# 8. DUPLICATE APPROVAL PROTECTION
+
+If two Admin requests attempt to approve the same user simultaneously:
+
+Only one should succeed as the state transition.
+
+The system must not create:
+
+- duplicate wallet
+- duplicate portfolio
+- duplicate account
+- duplicate accounting event
+- duplicate approval event
+
+The second request should safely return an already-approved/current-state response.
+
+---
+
+# 9. APPROVAL AUDIT
+
+Every approval must generate an audit record containing:
+
+- customer
+- Admin actor
+- previous status
+- new status
+- reason
+- timestamp
+- relevant request/reference information
+
+Do not allow authorization changes without an audit trail.
+
+---
+
+# 10. CUSTOMER NOTIFICATION
+
+After successful approval, notify the customer through the existing notification system.
+
+The notification should communicate that the account has been approved/activated.
+
+Do not claim that an email was sent unless the configured email provider actually sent it.
+
+If only in-app notifications are available, use the in-app notification system.
+
+---
+
+# 11. POST-APPROVAL USER EXPERIENCE
+
+After Admin approves the account:
+
+The customer should transition from:
+
+`UNDER_REVIEW`
+
+to:
+
+`ACTIVE`
+
+The next time the user opens/refetches the application, they should automatically enter the normal user dashboard.
+
+Expected flow:
+
+```text id="cf9z8e"
+UNDER_REVIEW SCREEN
+        ↓
+ADMIN APPROVES
+        ↓
+ACTIVE
+        ↓
+WALLET + PORTFOLIO PROVISIONED
+        ↓
+USER REFRESH / ACCOUNT UPDATE
+        ↓
+USER DASHBOARD
+```
+
+If the user is already logged in while Admin approves them, use the existing account-update/realtime/polling architecture so the UI detects the authorization change.
+
+Do not require an unnecessary manual browser reload if the architecture supports automatic refresh.
+
+---
+
+# 12. ACTIVE ACCOUNT DASHBOARD
+
+After approval, the dashboard must load successfully.
+
+Show the authoritative account state:
+
+- Total Balance
+- Available Balance
+- Available Cash
+- Trading Balance
+- Reserved Funds
+- Equity
+- Buying Power
+- Realized P/L
+- Unrealized P/L
+
+For a newly approved account with no funding/activity, display the correct empty/zero state.
+
+Never hard-code a starting balance.
+
+---
+
+# 13. WALLET + PORTFOLIO
+
+After approval verify that exactly one canonical:
+
+- wallet
+- portfolio
+
+exists for the customer.
+
+Use the existing deterministic:
+
+`created_at`
+
+then:
+
+`id`
+
+tie-breaking rule.
+
+Do not create duplicates if provisioning is retried.
+
+---
+
+# 14. TRADING ACCESS
+
+After the customer becomes `ACTIVE`, the Trading Portal should become available according to the existing trading eligibility rules.
+
+Verify:
+
+```text id="6e2m7t"
+ACTIVE
+↓
+Portfolio exists
+↓
+Wallet exists
+↓
+Account state available
+↓
+Trading Portal accessible
+```
+
+The user should now be able to use the existing four-action trading model:
+
+1. BUY / LONG
+2. SELL / SHORT
+3. SELL LONG
+4. BUY SHORT TO COVER
+
+---
+
+# 15. MARKET-BASED P/L
+
+Preserve and verify the market-based P/L implementation.
+
+### Long
+
+```text id="xih2e6"
+Entry = 100
+Bid falls to 95
+→ Unrealized Loss
+```
+
+### Short
+
+```text id="4v6f50"
+Entry = 100
+Ask rises to 105
+→ Unrealized Loss
+```
+
+Conversely:
+
+```text id="7l4u0k"
+Long + rising market → Profit
+
+Short + falling market → Profit
+```
+
+Never force losses manually.
+
+P/L must be determined by the authoritative pricing engine.
+
+---
+
+# 16. USER TRADE → ADMIN REFLECTION
+
+When an approved customer places an order:
+
+Admin should immediately be able to see it under:
+
+- Customers
+- Customer Detail
+- Orders
+- Trades
+- Positions
+
+The selected customer should show the correct:
+
+- order
+- position
+- balance state
+- P/L
+
+Never expose another customer's information.
+
+---
+
+# 17. ADMIN CLOSE TRADE → USER REFLECTION
+
+Preserve the existing Admin close flow.
+
+Admin must be able to close an eligible position through the same settlement engine as the customer.
+
+### Long
+
+`SELL LONG`
+
+### Short
+
+`BUY SHORT TO COVER`
+
+After settlement:
+
+- position closes
+- `positions.pnl` is persisted
+- reserved funds are released
+- realized P/L is recorded
+- wallet updates
+- portfolio updates
+- ledger updates
+- transaction is created
+- accounting event is created where appropriate
+- audit event is created
+- notification is created
+- user dashboard updates
+- Admin customer detail updates
+
+Do not create a separate Admin settlement engine.
+
+---
+
+# 18. UNDER_REVIEW SECURITY TEST
+
+Before approval, deliberately attempt:
+
+- dashboard valuation request
+- order creation
+- BUY/LONG
+- SELL/SHORT
+- close position
+- transfer
+- deposit
+- withdrawal
+- simulated operation
+- balance adjustment
+
+Expected result:
+
+`ACCOUNT_UNDER_REVIEW`
+
+and appropriate authorization rejection.
+
+Do not rely only on hiding buttons.
+
+The server must reject the operation.
+
+---
+
+# 19. CROSS-USER SECURITY
+
+Create two test users.
+
+Verify:
+
+### User A
+
+Cannot access:
+
+- User B's account
+- User B's wallet
+- User B's portfolio
+- User B's orders
+- User B's positions
+- User B's transactions
+- User B's balances
+
+### User B
+
+Cannot access User A.
+
+Admin may access customer data only through authorized Admin routes.
+
+---
+
+# 20. COMPLETE BROWSER TEST
+
+This is now mandatory.
+
+Use a real development/test customer and a signed-in Admin.
+
+Execute the complete flow:
+
+```text id="j4l2gt"
+1. Open Nova Trade
+2. Click Create Account
+3. Register a new user
+4. Authenticate through Clerk
+5. Confirm user becomes UNDER_REVIEW
+6. Confirm user sees Review Status screen
+7. Open Admin Panel
+8. Open Customers
+9. Confirm new user appears
+10. Filter UNDER REVIEW
+11. Open customer detail
+12. Confirm wallet/portfolio are not provisioned
+13. Approve customer
+14. Enter audit reason
+15. Confirm approval
+16. Confirm customer becomes ACTIVE
+17. Confirm wallet is provisioned
+18. Confirm portfolio is provisioned
+19. Return to user session
+20. Confirm account becomes active
+21. Confirm dashboard loads
+22. Confirm trading becomes available
+23. Place BUY/LONG test trade
+24. Confirm Admin sees the order
+25. Confirm position appears
+26. Verify live P/L
+27. Close the position
+28. Verify persisted P/L
+29. Verify balance/ledger updates
+30. Verify Admin Customer Detail updates
+31. Verify User Dashboard updates
+```
+
+Do not mark this task complete without actually exercising the authenticated browser flow.
+
+---
+
+# 21. AUTOMATED TESTS
+
+Add/complete tests for:
+
+### Registration
+
+- new user creation
+- existing user login
+- duplicate provisioning
+
+### Authorization
+
+- new user → UNDER_REVIEW
+- under-review dashboard blocked
+- under-review trading blocked
+- under-review financial mutations blocked
+- active user allowed
+
+### Admin
+
+- Admin can list under-review users
+- Admin can inspect customer
+- Admin can approve
+- approval requires authorization
+- approval requires audit reason
+- duplicate approval protected
+
+### Provisioning
+
+- wallet creation
+- portfolio creation
+- canonical selection
+- idempotency
+- concurrency
+
+### Trading
+
+- BUY/LONG
+- SELL/SHORT
+- SELL LONG
+- BUY SHORT TO COVER
+
+### P/L
+
+- Long profit
+- Long loss
+- Short profit
+- Short loss
+- persisted `positions.pnl`
+
+### Settlement
+
+- wallet
+- portfolio
+- ledger
+- transaction
+- accounting event
+- notification
+- audit
+
+---
+
+# 22. ADMIN CUSTOMER REFRESH
+
+Ensure the Admin Customers list updates when:
+
+- a user registers
+- a user becomes UNDER_REVIEW
+- Admin approves the user
+- account becomes ACTIVE
+- wallet is provisioned
+- portfolio is provisioned
+- user places a trade
+- user closes a trade
+- account balance changes
+
+Use existing query invalidation/realtime/polling architecture.
+
+Do not create duplicate rows when refreshing.
+
+---
+
+# 23. PROFESSIONAL UX
+
+Make the complete flow clean and professional.
+
+### User
+
+- Signup
+- Review screen
+- Dashboard
+- Trading Portal
+- Positions
+- Transactions
+- Notifications
+
+### Admin
+
+- Customers
+- Customer Detail
+- Orders
+- Trades
+- Positions
+- Operations
+- Transactions
+- Audit
+
+Use consistent:
+
+- loading states
+- empty states
+- error states
+- confirmation dialogs
+- success feedback
+- responsive layouts
+
+Make the experience convenient on desktop and mobile.
+
+---
+
+# 24. PRODUCTION SAFETY
+
+Do not bypass the existing production database freeze.
+
+Do not:
+
+- delete production users
+- delete financial history
+- merge conflicting balances automatically
+- bypass authorization
+- fabricate financial records
+- fabricate market prices
+- force user losses
+- manipulate P/L secretly
+- create fake deposits
+- create fake external withdrawals
+
+If a development/test scenario needs a losing market movement, use controlled test fixtures or test market data.
+
+---
+
+# 25. VERIFICATION COMMANDS
+
+Run:
+
+- API TypeScript
+- Frontend TypeScript
+- ESLint
+- API production build
+- Frontend production build
+- API restart
+- health check
+- `git diff --check`
+
+Then perform the authenticated browser flow.
+
+Record actual evidence for:
+
+- signup
+- UNDER_REVIEW
+- Admin Customers appearance
+- Admin customer detail
+- approval
+- provisioning
+- ACTIVE state
+- dashboard
+- trading
+- P/L
+- closing
+- settlement
+- balance synchronization
+- Admin synchronization
+
+---
+
+# 26. FINAL STATUS REPORT
+
+At completion provide:
+
+| Flow | Status | Evidence |
+|---|---|---|
+| Public signup | PASS/FAIL/BLOCKED | |
+| Clerk authentication | PASS/FAIL/BLOCKED | |
+| UNDER_REVIEW | PASS/FAIL/BLOCKED | |
+| Review screen | PASS/FAIL/BLOCKED | |
+| Admin Customers appearance | PASS/FAIL/BLOCKED | |
+| Customer Detail | PASS/FAIL/BLOCKED | |
+| Admin approval | PASS/FAIL/BLOCKED | |
+| Audit reason | PASS/FAIL/BLOCKED | |
+| Wallet provisioning | PASS/FAIL/BLOCKED | |
+| Portfolio provisioning | PASS/FAIL/BLOCKED | |
+| ACTIVE transition | PASS/FAIL/BLOCKED | |
+| User dashboard | PASS/FAIL/BLOCKED | |
+| Trading access | PASS/FAIL/BLOCKED | |
+| User order | PASS/FAIL/BLOCKED | |
+| Admin order visibility | PASS/FAIL/BLOCKED | |
+| Market-based P/L | PASS/FAIL/BLOCKED | |
+| User close trade | PASS/FAIL/BLOCKED | |
+| Admin close trade | PASS/FAIL/BLOCKED | |
+| Settlement | PASS/FAIL/BLOCKED | |
+| Ledger | PASS/FAIL/BLOCKED | |
+| Balance synchronization | PASS/FAIL/BLOCKED | |
+| Cross-user security | PASS/FAIL/BLOCKED | |
+| Concurrency | PASS/FAIL/BLOCKED | |
+
+Clearly distinguish:
+
+- **PASS**
+- **FAIL**
+- **BLOCKED BY ENVIRONMENT**
+- **REQUIRES MANUAL ACTION**
+
+Do not call a flow PASS unless it was actually tested.
+
+---
+
+# FINAL OBJECTIVE
+
+Nova Trade must now operate as this complete lifecycle:
+
+**Visitor**
+
+↓
+
+**Create Account**
+
+↓
+
+**Clerk Authentication**
+
+↓
+
+**UNDER_REVIEW**
+
+↓
+
+**Admin Customers**
+
+↓
+
+**Admin Customer Detail**
+
+↓
+
+**Admin Approval + Audit Reason**
+
+↓
+
+**ACTIVE**
+
+↓
+
+**Canonical Wallet + Portfolio**
+
+↓
+
+**User Dashboard**
+
+↓
+
+**Trading Portal**
+
+↓
+
+**BUY/LONG or SELL/SHORT**
+
+↓
+
+**Market Movement**
+
+↓
+
+**Authoritative Unrealized P/L**
+
+↓
+
+**Market Moves Against Position = Loss**
+
+**Market Moves in Favor = Profit**
+
+↓
+
+**User or Admin Closes Position**
+
+↓
+
+**Atomic Settlement**
+
+↓
+
+**Persisted `positions.pnl`**
+
+↓
+
+**Wallet + Portfolio + Ledger + Transaction**
+
+↓
+
+**User Dashboard**
+
+↓
+
+**Admin Customer Detail**
+
+This is the required operating behavior.
+
+**BUILD IT, TEST IT IN THE AUTHENTICATED BROWSER, FIX FAILURES, AND ONLY THEN REPORT THE FINAL STATUS.**

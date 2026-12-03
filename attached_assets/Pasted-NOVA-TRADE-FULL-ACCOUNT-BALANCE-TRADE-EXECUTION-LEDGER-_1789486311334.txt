@@ -1,0 +1,1726 @@
+NOVA TRADE — FULL ACCOUNT BALANCE, TRADE EXECUTION, LEDGER & ADMIN PANEL PRODUCTION FIX
+
+OBJECTIVE
+
+Continue from the existing Nova Trade codebase.
+
+Do NOT rebuild working functionality unnecessarily.
+
+Perform a complete engineering audit, debug, fix, and production hardening of the following core workflow:
+
+User funded/available cash balance → Trading Portal → order validation → position opening → balance reservation/debit → ledger transaction → updated available balance → dashboard → portfolio/positions/history → Admin Panel
+
+The system must behave like a legitimate financial/trading application with a single authoritative source of truth.
+
+The user must be able to place a legitimate trade using their actual available/funded balance when sufficient funds exist.
+
+Do NOT solve balance errors by hard-coding values, bypassing validation, fabricating funds, or disabling financial controls.
+
+1. FIRST: AUDIT THE EXISTING SYSTEM
+
+Before changing code, inspect the entire existing implementation.
+
+Trace the actual balance flow from:
+
+Database
+
+User/account/wallet records
+
+Ledger/transaction records
+
+Backend services
+
+API responses
+
+Authentication/session
+
+Frontend queries/hooks
+
+Dashboard state
+
+Portfolio state
+
+Trading Portal
+
+Order creation
+
+Position creation
+
+Position closing
+
+Admin balance/funding actions
+
+Identify every place where these concepts are represented:
+
+Available cash
+
+Account balance
+
+Equity
+
+Used margin
+
+Reserved funds
+
+Buying power
+
+Position value
+
+Unrealized P/L
+
+Realized P/L
+
+Deposits
+
+Withdrawals
+
+Credits
+
+Debits
+
+Funding adjustments
+
+Trade settlement
+
+Do not assume that two fields with similar names represent the same financial value.
+
+Document the canonical source for each value before implementing fixes.
+
+2. FIX THE USER ACCOUNT BALANCE BUG
+
+There is currently a critical issue where a user may have funded/available cash but the Trade Portal can return:
+
+“Insufficient balance”
+
+“Insufficient margin balance”
+
+Similar false insufficient-funds errors
+
+Fix the root cause.
+
+The trading system must use the authoritative available cash/buying-power calculation.
+
+If the user has sufficient legitimate available funds for the requested order, the order must be allowed.
+
+Do NOT:
+
+Hard-code $10,000
+
+Hard-code any balance
+
+Automatically create money
+
+Bypass balance validation
+
+Set balance to an arbitrary amount
+
+Fabricate transactions
+
+Ignore insufficient-funds checks
+
+Instead, correctly connect the existing authoritative balance to the order-validation service.
+
+3. DEFINE THE FINANCIAL MODEL CLEARLY
+
+Establish and enforce a consistent model.
+
+At minimum support:
+
+Cash Balance
+
+Actual settled cash owned by the account.
+
+Available Cash
+
+Cash currently available for new orders after applicable reservations/debits.
+
+Reserved/Used Funds
+
+Funds committed to currently open positions/orders when applicable.
+
+Equity
+
+Cash + current value/P&L according to the platform's existing legitimate accounting model.
+
+Realized P/L
+
+Settled P/L from closed positions.
+
+Unrealized P/L
+
+Current P/L from open positions.
+
+Buying Power / Available Trading Funds
+
+The amount legitimately available for opening a new position.
+
+Do not allow different pages to independently invent their own formulas.
+
+Create or use one authoritative backend calculation.
+
+4. FIX ORDER PLACEMENT
+
+When a user places a legitimate trade:
+
+Authenticate the user.
+
+Load the authoritative account.
+
+Load authoritative available funds.
+
+Validate the requested order.
+
+Validate quantity/notional/margin requirements according to the existing trading model.
+
+Validate that sufficient funds exist.
+
+Atomically create the order/position.
+
+Atomically reserve/debit the appropriate amount.
+
+Create the corresponding ledger entry.
+
+Return the updated account state.
+
+Refresh/update the frontend immediately.
+
+Display the new available balance.
+
+The operation must be atomic.
+
+If any financial operation fails, the entire transaction must roll back.
+
+Never create a position while failing to record its corresponding financial state.
+
+Never debit funds without the corresponding transaction/order state.
+
+5. BALANCE DEDUCTION / RESERVATION
+
+When a position is opened, implement the correct financial behavior for the existing trading model.
+
+The appropriate amount must be reflected against available cash.
+
+For example:
+
+Available cash before trade:
+$10,000
+
+Required trade allocation:
+$1,000
+
+After opening:
+
+Available cash:
+$9,000
+
+Reserved/used funds:
+$1,000
+
+The exact accounting must follow the existing application's intended margin/position model.
+
+Do not blindly subtract the entire position notional if the application is designed around margin.
+
+Determine the correct amount from the existing backend trading specification.
+
+The important requirement is:
+
+the user's available balance must genuinely change when funds become committed to a position.
+
+6. CLOSED POSITION / RELEASE FUNDS
+
+When a position is closed:
+
+Calculate authoritative realized P/L on the server.
+
+Settle the position atomically.
+
+Release the appropriate reserved funds.
+
+Apply realized profit or loss.
+
+Create the corresponding settlement ledger record.
+
+Update available cash.
+
+Update equity.
+
+Update portfolio.
+
+Update performance.
+
+Update trade history.
+
+Emit the existing account-update event if already supported.
+
+Example:
+
+Available before close:
+$9,000
+
+Reserved:
+$1,000
+
+Realized profit:
++$200
+
+After settlement:
+
+Available cash:
+$10,200
+
+Do not duplicate the realized P/L calculation in the browser.
+
+Continue using authoritative settled:
+
+positions.pnl
+
+for realized P/L.
+
+7. ADDITIONAL FUNDING / CREDITS
+
+Any legitimate funds added to an account must behave like real accounting operations.
+
+When an authorized admin or legitimate funding flow adds funds:
+
+Validate authorization.
+
+Validate amount.
+
+Create an immutable ledger entry.
+
+Update the authoritative account balance.
+
+Update available cash where appropriate.
+
+Record timestamp.
+
+Record actor/source.
+
+Record reference/reason.
+
+Return updated balance.
+
+Refresh the user's dashboard.
+
+Refresh portfolio/trading balance.
+
+Make the transaction visible in transaction history.
+
+Example:
+
+Existing available balance:
+$5,000
+
+Legitimate credit:
++$2,000
+
+New available balance:
+$7,000
+
+The dashboard must display $7,000.
+
+Do not merely change frontend state.
+
+The database/accounting state must actually change.
+
+8. DEBITS / WITHDRAWALS / ADJUSTMENTS
+
+Apply the same accounting discipline to legitimate debits.
+
+A debit must:
+
+Validate authorization
+
+Validate sufficient funds
+
+Update authoritative balance
+
+Create ledger record
+
+Record reason
+
+Record actor/source
+
+Record timestamp
+
+Update dashboard
+
+Update available cash
+
+Update portfolio/trading availability
+
+Never silently alter the balance.
+
+Never allow negative balances unless explicitly supported by the application's financial model.
+
+9. LEDGER SYSTEM
+
+Audit the existing ledger implementation.
+
+Every material balance-changing operation must have a corresponding transaction/ledger record.
+
+At minimum distinguish:
+
+Deposit
+
+Funding credit
+
+Withdrawal
+
+Debit
+
+Trade reservation
+
+Trade release
+
+Realized profit
+
+Realized loss
+
+Administrative adjustment
+
+Refund/reversal where supported
+
+Ledger records should contain appropriate fields such as:
+
+ID
+
+Account/user
+
+Amount
+
+Currency
+
+Type
+
+Direction
+
+Balance before
+
+Balance after
+
+Reference
+
+Related order/position
+
+Actor
+
+Source
+
+Timestamp
+
+Status
+
+Do not expose sensitive internal information to ordinary users.
+
+Ledger records must be auditable.
+
+10. SINGLE SOURCE OF TRUTH
+
+Eliminate competing balance calculations.
+
+Create/reuse a central backend account-balance service.
+
+Every financial UI should consume the same authoritative values.
+
+The following must agree:
+
+User Dashboard
+
+Wallet/Balance page
+
+Trading Portal
+
+Portfolio
+
+Positions
+
+Performance
+
+Transaction History
+
+Admin user detail
+
+Admin customer management
+
+If a user has:
+
+Available Cash = $7,500
+
+then all relevant interfaces must show the same authoritative amount.
+
+Do not maintain separate fake frontend balances.
+
+11. LIVE BALANCE SYNCHRONIZATION
+
+Use the application's existing account-update/event architecture where appropriate.
+
+After:
+
+Trade opened
+
+Trade closed
+
+Deposit
+
+Funding
+
+Withdrawal
+
+Debit
+
+Credit
+
+Admin balance adjustment
+
+the frontend must update without requiring a manual browser reload.
+
+At minimum refresh:
+
+Available balance
+
+Equity
+
+Used/reserved funds
+
+Buying power
+
+Unrealized P/L
+
+Realized P/L where applicable
+
+Portfolio
+
+Positions
+
+Trade History
+
+Transaction History
+
+Prevent stale React/query state from displaying old balances.
+
+12. FIX “INSUFFICIENT MARGIN” ERRORS
+
+Find the exact backend condition producing:
+
+Insufficient margin balance
+
+and determine whether it is:
+
+Wrong account lookup
+
+Wrong user ID
+
+Wrong currency
+
+Wrong wallet
+
+Wrong database
+
+Stale cached data
+
+Incorrect balance field
+
+Incorrect margin formula
+
+Incorrect available-cash calculation
+
+Decimal/rounding issue
+
+Race condition
+
+Duplicate account record
+
+Production/development database mismatch
+
+Authentication mismatch
+
+Fix the underlying issue.
+
+Do not simply replace the error message.
+
+Do not weaken legitimate financial validation.
+
+If funds genuinely are insufficient, the error should remain accurate.
+
+If funds are sufficient, the order must proceed.
+
+13. DECIMAL / MONEY SAFETY
+
+Audit all financial calculations.
+
+Use the database's appropriate decimal/numeric representation.
+
+Do not use unsafe floating-point arithmetic for persisted financial values.
+
+Ensure:
+
+Correct rounding
+
+Currency precision
+
+No NaN
+
+No Infinity
+
+No negative zero
+
+No string/number inconsistencies
+
+No accidental integer truncation
+
+Use the existing project's supported money/decimal strategy where available.
+
+14. CONCURRENCY / DOUBLE-SPEND PROTECTION
+
+Protect balance operations against:
+
+Double-click orders
+
+Duplicate API requests
+
+Multiple browser tabs
+
+Concurrent trades
+
+Concurrent admin adjustments
+
+Race conditions
+
+Use appropriate:
+
+Database transactions
+
+Row locking/atomic updates
+
+Idempotency
+
+Unique constraints
+
+Server-side validation
+
+A user must never be able to spend the same available funds twice through concurrent requests.
+
+15. PRESERVE THE FOUR-ACTION TRADING MODEL
+
+Do not break the existing trading workflow:
+
+BUY / LONG — opens long
+
+SELL / SHORT — opens short
+
+SELL LONG — closes long
+
+BUY SHORT TO COVER — closes short
+
+Preserve:
+
+Server-authoritative pricing
+
+Atomic settlement
+
+Closing state
+
+“Closing…” UI
+
+Success/error feedback
+
+Position lifecycle
+
+Authoritative positions.pnl
+
+Do not reintroduce browser-side duplicate realized P/L calculations.
+
+16. USER DASHBOARD
+
+Make the dashboard a real reflection of the authoritative account.
+
+Clearly display:
+
+Balance
+
+Total/settled cash where appropriate
+
+Available cash
+
+Reserved/used funds
+
+Equity
+
+Buying power
+
+Trading
+
+Open positions
+
+Open position value
+
+Unrealized P/L
+
+Realized P/L
+
+Recent trades
+
+Financial Activity
+
+Recent deposits
+
+Credits
+
+Debits
+
+Withdrawals
+
+Trade settlements
+
+Status
+
+Account status
+
+Verification status where applicable
+
+Every value must come from the backend.
+
+17. TRANSACTION HISTORY
+
+Build/fix a professional transaction history page.
+
+Support:
+
+Deposits
+
+Credits
+
+Debits
+
+Withdrawals
+
+Trade-related balance movements
+
+Settlement
+
+Administrative adjustments
+
+Include:
+
+Date
+
+Type
+
+Amount
+
+Direction
+
+Status
+
+Balance after
+
+Reference
+
+Add:
+
+Search
+
+Filters
+
+Date filtering
+
+Pagination
+
+Loading state
+
+Empty state
+
+Error state
+
+Never fabricate transaction records.
+
+18. ADMIN PANEL — COMPLETE REDESIGN / HARDENING
+
+Build the Admin Panel clean, professional, responsive, and easy to operate.
+
+Keep it protected by existing RBAC and MFA requirements.
+
+Do not weaken administrator security.
+
+Create a clear navigation structure such as:
+
+Dashboard
+
+Show:
+
+Total users
+
+Active users
+
+Verified users
+
+Total platform balances where legitimately available
+
+Open positions
+
+Trading volume
+
+Recent activity
+
+Recent funding activity
+
+System health
+
+Users / Customers
+
+Allow authorized admins to:
+
+Search users
+
+Filter users
+
+View user details
+
+View account status
+
+View balance
+
+View available cash
+
+View equity
+
+View positions
+
+View trade history
+
+View transaction history
+
+View funding history
+
+User Detail
+
+Create a professional account overview containing:
+
+Profile
+
+Account status
+
+Balance summary
+
+Available cash
+
+Reserved funds
+
+Equity
+
+Positions
+
+Trade history
+
+Transaction history
+
+Audit activity
+
+Funding / Balance Operations
+
+Provide properly authorized administrative operations for legitimate account adjustments.
+
+Every adjustment must require:
+
+Amount
+
+Direction
+
+Reason
+
+Confirmation
+
+Audit trail
+
+No silent changes.
+
+No arbitrary client-side balance modification.
+
+19. ADMIN ACTIONS MUST REFLECT ON THE USER SIDE
+
+This is critical.
+
+When an authorized admin performs a legitimate account action:
+
+Example:
+
+Admin adds:
+$1,000
+
+The user's account must immediately reflect:
+
+Available Cash: +$1,000
+
+The user dashboard, wallet, trading portal, portfolio and transaction history must synchronize.
+
+Likewise, if an authorized admin performs a legitimate debit/adjustment, the corresponding account values must update everywhere.
+
+Do not create an admin-only value that differs from the user's actual account.
+
+Admin and user interfaces must read from the same authoritative financial records.
+
+20. ADMIN AUDIT LOG
+
+Every sensitive administrative financial action must create an audit record.
+
+Record:
+
+Admin identity
+
+Target account
+
+Action
+
+Amount if applicable
+
+Reason
+
+Before value
+
+After value
+
+Timestamp
+
+Request/reference ID
+
+Result/status
+
+Audit logs must be immutable to ordinary administrators.
+
+Do not expose secrets.
+
+21. ADMIN UX
+
+Make the Admin Panel:
+
+Clean
+
+Modern
+
+Professional
+
+Responsive
+
+Fast
+
+Easy to navigate
+
+Consistent
+
+Accessible
+
+Use:
+
+Clear cards
+
+Tables
+
+Search
+
+Filters
+
+Pagination
+
+Confirmation dialogs
+
+Toast/status feedback
+
+Loading states
+
+Empty states
+
+Error states
+
+Dangerous actions must require explicit confirmation.
+
+Financial actions should clearly show:
+
+Before → Change → After
+
+before final confirmation.
+
+22. ADMIN ↔ FRONTEND REAL-TIME CONSISTENCY
+
+Ensure all legitimate admin actions synchronize with user-facing data.
+
+Examples:
+
+Admin funds account:
+
+Admin:
++$500
+
+User:
+Available balance updates by $500
+
+Admin views same account:
+Same balance.
+
+User places trade:
+Available balance decreases appropriately.
+
+Admin views account:
+Same resulting balance.
+
+User closes trade:
+Settlement updates balance.
+
+Admin views account:
+Same resulting balance.
+
+There must be no separate fake admin balance.
+
+23. REGISTRATION → ADMIN USERS
+
+Preserve/fix the existing registration architecture.
+
+New users must correctly appear in:
+
+Admin Users
+
+Customer management
+
+User search
+
+User detail
+
+without requiring an unnecessary full browser reload.
+
+Preserve the existing JIT provisioning architecture:
+
+/registration/pending → authenticated JIT provisioning
+
+Do not recreate removed legacy handlers.
+
+Do not reintroduce obsolete:
+
+handle_new_user
+
+or obsolete:
+
+user_profiles
+
+if the current schema uses:
+
+profiles
+
+Use the current architecture.
+
+24. PRODUCTION DATABASE CONSISTENCY
+
+Audit for:
+
+Duplicate production financial records
+
+Duplicate accounts
+
+Duplicate wallets
+
+Multiple balance sources
+
+Development DB vs production DB mismatch
+
+Orphaned ledger records
+
+Positions without accounts
+
+Transactions without accounts
+
+Accounts without users
+
+Incorrect foreign keys
+
+Do NOT blindly delete production records.
+
+Identify canonical records.
+
+If duplicates exist:
+
+Determine which is authoritative.
+
+Preserve legitimate history.
+
+Reconcile dependent records.
+
+Use safe migrations/data repair.
+
+Add constraints preventing recurrence.
+
+Verify balances after reconciliation.
+
+25. CLERK / AUTHENTICATION
+
+Audit production authentication.
+
+Resolve any development Clerk key configuration.
+
+Production must use the correct production authentication configuration.
+
+Verify:
+
+Login
+
+Logout
+
+Session
+
+User identity
+
+Backend identity mapping
+
+User/account lookup
+
+Admin authorization
+
+MFA
+
+Protected APIs
+
+A user's frontend identity and backend financial account must always map to the same canonical user.
+
+26. API AUDIT
+
+Inspect all APIs involved in:
+
+Account
+
+Balance
+
+Wallet
+
+Orders
+
+Positions
+
+Trading
+
+Portfolio
+
+Performance
+
+Transactions
+
+Funding
+
+Admin users
+
+Admin customer management
+
+Admin financial operations
+
+For every endpoint verify:
+
+Authentication
+
+Authorization
+
+Input validation
+
+Correct account lookup
+
+Correct database
+
+Correct response shape
+
+Error handling
+
+Transaction safety
+
+Idempotency where required
+
+Remove dead or contradictory endpoints only after confirming they are unused.
+
+27. FRONTEND RUNTIME DEBUGGING
+
+Run the complete application and inspect browser/runtime logs.
+
+Fix all genuine:
+
+JavaScript errors
+
+React errors
+
+TypeScript errors
+
+API errors
+
+Failed requests
+
+Hydration errors
+
+Query errors
+
+Undefined values
+
+Null crashes
+
+Serialization errors
+
+Authentication failures
+
+Balance rendering bugs
+
+Do not simply suppress errors.
+
+Fix root causes.
+
+28. MOBILE RESPONSIVENESS
+
+Test:
+
+Dashboard
+
+Trading Portal
+
+Positions
+
+Portfolio
+
+Trade History
+
+Transactions
+
+Admin Panel
+
+on mobile layouts.
+
+No:
+
+Horizontal overflow
+
+Broken tables
+
+Hidden trading controls
+
+Overlapping cards
+
+Unusable confirmation dialogs
+
+29. SECURITY REQUIREMENTS
+
+Never expose:
+
+API keys
+
+Clerk secrets
+
+Database credentials
+
+Session secrets
+
+MFA encryption keys
+
+Private RPC credentials
+
+Internal tokens
+
+Financial operations must be server-authoritative.
+
+Never trust:
+
+Client-provided balance
+
+Client-provided account ID
+
+Client-provided user ID
+
+Client-provided P/L
+
+Client-provided permissions
+
+The server must determine the authenticated account.
+
+30. TESTING
+
+Create/extend automated tests for:
+
+Balance
+
+Correct balance retrieval
+
+Available cash
+
+Reserved funds
+
+Equity
+
+Buying power
+
+Funding
+
+Credit
+
+Debit
+
+Ledger creation
+
+Balance update
+
+Audit log
+
+Trading
+
+Open long
+
+Open short
+
+Close long
+
+Cover short
+
+Balance reservation
+
+Balance release
+
+Realized P/L
+
+Failed order rollback
+
+Security
+
+Unauthorized funding rejected
+
+Unauthorized balance modification rejected
+
+Cross-user account access rejected
+
+Admin-only operations protected
+
+MFA requirements preserved
+
+Concurrency
+
+Double-click order
+
+Duplicate request
+
+Concurrent order
+
+Concurrent admin adjustment
+
+Frontend
+
+Dashboard updates
+
+Trading balance updates
+
+Portfolio updates
+
+Transaction history updates
+
+31. END-TO-END SMOKE TEST
+
+Run a complete authenticated test using a dedicated test/development account only.
+
+Example:
+
+Initial available cash:
+$10,000
+
+Open a legitimate trade requiring:
+$1,000
+
+Verify:
+
+Available:
+$9,000
+
+Reserved:
+$1,000
+
+Position:
+Created
+
+Ledger:
+Created
+
+Dashboard:
+Updated
+
+Portfolio:
+Updated
+
+Admin:
+Updated
+
+Then close the position with an authoritative test result.
+
+Verify:
+
+Position:
+Closed
+
+Reserved:
+Released
+
+Realized P/L:
+Recorded
+
+Available cash:
+Correctly settled
+
+Ledger:
+Settlement recorded
+
+Dashboard:
+Updated
+
+Trade History:
+Updated
+
+Performance:
+Updated
+
+Admin:
+Updated
+
+Do not use fake production users or corrupt production data to perform this test.
+
+32. FAILURE TESTS
+
+Explicitly test:
+
+Zero balance
+
+Insufficient funds
+
+Invalid quantity
+
+Invalid instrument
+
+Unauthorized user
+
+Unauthorized admin
+
+Duplicate request
+
+Concurrent request
+
+Database failure during transaction
+
+API timeout
+
+Stale frontend state
+
+When funds are genuinely insufficient, return an accurate insufficient-funds error.
+
+When funds are sufficient, do NOT incorrectly return insufficient-funds errors.
+
+33. PERFORMANCE
+
+Optimize balance-related queries.
+
+Avoid:
+
+Excessive API calls
+
+Repeated balance calculations
+
+N+1 queries
+
+Duplicate polling
+
+Stale cache overriding fresh server state
+
+Use the existing query/cache/event architecture appropriately.
+
+34. FINAL DATABASE INTEGRITY CHECK
+
+After implementation verify:
+
+One canonical account per user where intended
+
+Correct account-user relationships
+
+Correct wallet relationships
+
+Correct ledger relationships
+
+Correct positions
+
+Correct orders
+
+Correct transaction history
+
+No orphaned financial records
+
+No unexplained balance differences
+
+No duplicate balance entries
+
+For every test account, verify:
+
+Opening balance + credits - debits + settled P/L - applicable reservations/releases = authoritative current balance
+
+according to the application's exact accounting model.
+
+35. DO NOT BREAK EXISTING WORK
+
+Preserve the already completed functionality:
+
+Four-action trading model
+
+Server-authoritative pricing
+
+Atomic close-position settlement
+
+Closing state
+
+“Closing…” feedback
+
+Authoritative positions.pnl
+
+Trade History lifecycle
+
+P/L analytics
+
+CSV export
+
+Account-update events
+
+Admin MFA protections
+
+Existing RBAC
+
+Existing scanner functionality
+
+Existing production security controls
+
+Only change existing behavior when necessary to correct the identified root cause.
+
+36. BUILD EVERY MISSING FUNCTIONALITY
+
+Do not stop at the balance bug.
+
+After fixing the core financial workflow, inspect the entire website for incomplete pages, broken navigation, placeholder functionality, dead buttons, missing loading/error states, and disconnected admin actions.
+
+Complete all genuinely missing functionality required for the platform to operate as a coherent production website.
+
+Every major user action should have:
+
+Working UI
+
+Working API
+
+Database persistence
+
+Validation
+
+Authorization
+
+Error handling
+
+Loading state
+
+Success feedback
+
+Updated application state
+
+37. PRODUCTION BUILD
+
+Run:
+
+TypeScript/typecheck
+
+ESLint
+
+Unit tests
+
+Integration tests
+
+Financial-flow tests
+
+Auth tests
+
+Production frontend build
+
+Backend build
+
+Database validation
+
+Migration validation
+
+git diff --check
+
+Then run the application in production-like mode.
+
+Verify:
+
+Health endpoint
+
+Readiness
+
+Authentication
+
+Dashboard
+
+Trading
+
+Positions
+
+Portfolio
+
+Transactions
+
+Admin
+
+Financial operations
+
+38. FINAL VERIFICATION REPORT
+
+At the end, report:
+
+BALANCE
+
+Root cause of insufficient-balance bug
+
+Exact fix
+
+Canonical balance source
+
+Available cash behavior
+
+Reservation/debit behavior
+
+Settlement behavior
+
+FUNDING
+
+Credit behavior
+
+Debit behavior
+
+Ledger behavior
+
+Admin synchronization
+
+TRADING
+
+BUY/LONG
+
+SELL/SHORT
+
+SELL LONG
+
+BUY SHORT TO COVER
+
+Balance changes
+
+Settlement
+
+P/L
+
+ADMIN
+
+Admin dashboard
+
+Users
+
+User detail
+
+Funding
+
+Financial actions
+
+Audit logs
+
+MFA/RBAC
+
+DATABASE
+
+Duplicate records
+
+Reconciliation
+
+Constraints
+
+Integrity status
+
+AUTH
+
+Clerk production configuration
+
+User/account mapping
+
+Admin protection
+
+MFA
+
+TESTS
+
+Provide exact test counts and results.
+
+REMAINING BLOCKERS
+
+List every remaining blocker with:
+
+Severity
+
+Root cause
+
+Required action
+
+Do not hide failures.
+
+ABSOLUTE RULES
+
+Do not hard-code account balances.
+
+Do not fabricate funds.
+
+Do not fabricate trades.
+
+Do not fabricate P/L.
+
+Do not fabricate deposits.
+
+Do not silently alter real-user financial outcomes.
+
+Do not bypass legitimate insufficient-funds validation.
+
+Do not disable security controls.
+
+Do not trust client-provided financial values.
+
+Do not blindly delete production financial records.
+
+Do not create separate admin and user balances.
+
+Do not use browser-only balance calculations as authoritative.
+
+Do not reintroduce duplicate browser-side realized P/L calculations.
+
+Preserve server-authoritative pricing.
+
+Preserve atomic financial settlement.
+
+Preserve the existing four-action trading model.
+
+Every balance-changing operation must be auditable.
+
+Every legitimate admin financial action must synchronize with the user account.
+
+Fix root causes rather than suppressing errors.
+
+Do not stop after fixing the first issue.
+
+Test authenticated workflows, not just public pages.
+
+Do not declare production-ready while critical financial or authentication blockers remain.
+
+FINAL SUCCESS CONDITION
+
+The finished Nova Trade platform must have one authoritative financial state.
+
+If a user has legitimate available funds, the Trading Portal must correctly recognize those funds and allow an otherwise valid trade, also allow funded capital from admin controls or admin action should be allowed to place trade successfully.
+
+When a trade is opened, the appropriate funds must be reserved/debited and recorded.
+
+When a trade is closed, the appropriate funds must be released/settled and P/L recorded.
+
+When legitimate funds are added or deducted, the account, ledger, dashboard, trading portal, portfolio, transactions, and Admin Panel must all reflect the same authoritative state.
+
+The Admin Panel must be clean, professional, secure, responsive, and operational.
+
+Complete the implementation, run the full test suite, fix all discovered runtime errors, and only report READY FOR PRODUCTION if the complete workflow has actually been verified.

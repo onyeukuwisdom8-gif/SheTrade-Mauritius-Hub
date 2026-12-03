@@ -1,0 +1,877 @@
+Perform a COMPLETE end-to-end inspection, debugging, repair, testing, and production-readiness audit of the existing SheTrade Company Share application currently deployed at:
+
+https://shetradecompanyshare.store/
+
+IMPORTANT:
+
+Do NOT rebuild the application from scratch.
+
+Do NOT replace the existing branding, architecture, database, authentication system, UI design, or working functionality.
+
+Inspect the ACTUAL EXISTING PROJECT, source code, database, APIs, production configuration, browser behavior, server logs, and deployed application.
+
+The goal is to find and FIX every real issue and finish every incomplete feature so the website becomes a stable, secure, fully functional production application.
+
+Do not simply report problems. FIX them.
+
+Do not stop after fixing the first issue.
+
+---
+
+1. START WITH A COMPLETE PRODUCTION AUDIT
+
+Inspect the deployed website and the complete source code.
+
+Check:
+
+- Every public route
+- Every authenticated route
+- Every admin route
+- Every API endpoint
+- Every database query
+- Every frontend data request
+- Every form
+- Every button
+- Every navigation item
+- Every modal
+- Every table
+- Every dashboard
+- Every user workflow
+- Every admin workflow
+- Every background process
+- Every scheduled process
+- Every integration
+- Every environment variable
+- Every production configuration
+
+Compare:
+
+PRODUCTION WEBSITE
+vs
+SOURCE CODE
+vs
+DATABASE
+vs
+API/BACKEND
+vs
+FRONTEND STATE
+
+Find inconsistencies between them.
+
+---
+
+2. BROWSER RUNTIME DEBUGGING
+
+Run the application and inspect browser developer output.
+
+Identify and fix:
+
+- JavaScript errors
+- React errors
+- React hydration errors
+- Console errors
+- Console warnings that indicate real problems
+- Failed network requests
+- 4xx responses
+- 5xx responses
+- CORS problems
+- Authentication failures
+- Authorization failures
+- Broken API responses
+- Undefined variables
+- Null/undefined crashes
+- Invalid JSON
+- Failed data parsing
+- Infinite rendering loops
+- Race conditions
+- Stale state
+- Incorrect loading states
+- Broken error states
+
+Do not simply suppress errors.
+
+Find and fix the underlying cause.
+
+---
+
+3. SERVER-SIDE DEBUGGING
+
+Inspect server logs and backend execution.
+
+Check for:
+
+- Unhandled exceptions
+- Promise rejection
+- Database errors
+- API failures
+- Authentication failures
+- Authorization failures
+- Timeout errors
+- Connection errors
+- Environment-variable errors
+- Third-party integration failures
+- Invalid request handling
+- Incorrect response handling
+- Memory/resource problems
+- Production-only errors
+
+Fix all critical and high-severity runtime problems.
+
+---
+
+4. DATABASE AUDIT
+
+Inspect the complete database schema and application data flow.
+
+Verify:
+
+- Tables
+- Columns
+- Foreign keys
+- Relationships
+- Unique constraints
+- Indexes
+- Nullable fields
+- Migrations
+- Seed data
+- Transactions
+- Database connection
+- Production database configuration
+
+Search for application code that references:
+
+- Removed tables
+- Renamed columns
+- Old functions
+- Deprecated queries
+- Legacy APIs
+- Nonexistent relationships
+
+Do not change the database schema unless genuinely required.
+
+If a schema change is necessary:
+
+1. Create a proper migration.
+2. Update affected backend code.
+3. Update affected frontend code.
+4. Test existing data.
+5. Verify no existing production records are lost.
+
+NEVER delete production data simply to make tests pass.
+
+---
+
+5. AUTHENTICATION AUDIT
+
+Completely test:
+
+- Registration
+- Login
+- Logout
+- Session persistence
+- Session expiration
+- Password reset
+- Email verification if implemented
+- MFA if implemented
+- Recovery
+- Protected routes
+- Account access
+
+Check for:
+
+- Users who can authenticate but have no profile
+- Users who cannot access their dashboard
+- Duplicate accounts
+- Incorrect user IDs
+- Incorrect profile IDs
+- Session/user mismatch
+- Authentication state becoming stale
+- Users being logged out unexpectedly
+
+Make registration idempotent and reliable.
+
+---
+
+6. USER REGISTRATION → PROFILE → DASHBOARD FLOW
+
+Trace:
+
+Registration
+→ authentication account
+→ profile creation
+→ account/customer creation
+→ dashboard
+→ user data
+→ admin visibility
+
+Make sure every legitimate registered user is correctly represented in the application's authoritative user/profile system.
+
+If the application uses JIT provisioning, verify that it is reliable.
+
+If an authenticated user is missing a required profile, handle it safely.
+
+Prevent:
+
+- Duplicate profiles
+- Duplicate accounts
+- Orphaned users
+- Partially created users
+- Silent provisioning failures
+
+---
+
+7. ADMIN PANEL AUDIT
+
+Inspect every admin page and function.
+
+Verify:
+
+- Admin login
+- Admin authorization
+- Dashboard
+- User list
+- Customer list
+- User search
+- User filtering
+- User detail
+- Account detail
+- User statistics
+- Transaction management
+- Administrative actions
+- Refresh behavior
+- Pagination
+
+Verify that newly registered users appear correctly.
+
+Do not allow the frontend to hide legitimate users because of:
+
+- Pagination bugs
+- Filters
+- Caching
+- Incorrect query conditions
+- Incorrect role filtering
+- Stale state
+- Wrong database/environment
+
+---
+
+8. BALANCE / FINANCIAL DATA AUDIT
+
+If this application contains financial balances, trading, deposits, withdrawals, investments, shares, or account values:
+
+TRACE EVERY FINANCIAL VALUE FROM ITS AUTHORITATIVE SOURCE.
+
+Check:
+
+Database
+→ ledger/account
+→ backend
+→ API
+→ frontend query
+→ application state
+→ displayed value
+
+Search for:
+
+- Hard-coded balances
+- Mock balances
+- Demo balances
+- Incorrect fallback to zero
+- "|| 0"
+- Wrong account ID
+- Wrong user ID
+- Wrong portfolio ID
+- Wrong wallet ID
+- Wrong currency
+- Decimal serialization issues
+- Number conversion issues
+- Stale cache
+- Wrong query key
+- Incorrect API field
+- Incorrect database field
+- Loading state overwriting real data
+
+NEVER hard-code a financial balance.
+
+NEVER fabricate deposits or transactions.
+
+NEVER modify financial records simply to make a UI value look correct.
+
+Every financial display must originate from the authoritative application data.
+
+---
+
+9. FINANCIAL TRANSACTION SAFETY
+
+If the platform supports financial operations, inspect:
+
+- Deposits
+- Withdrawals
+- Transfers
+- Investments
+- Purchases
+- Sales
+- Share transactions
+- Orders
+- Account balances
+- Available balance
+- Pending balance
+- Transaction history
+
+Verify:
+
+- Authorization
+- Ownership checks
+- Validation
+- Atomicity
+- Idempotency
+- Duplicate transaction prevention
+- Correct status transitions
+- Correct balance updates
+- Error rollback
+- Audit logging
+
+A failed transaction must not partially update financial records.
+
+---
+
+10. ALL PAGES MUST BE INVENTORIED
+
+Generate an inventory of every route.
+
+For every page determine:
+
+- Exists
+- Loads
+- Authenticated correctly
+- API works
+- Database works
+- UI complete
+- Mobile responsive
+- Error state works
+- Loading state works
+- Empty state works
+- Buttons work
+- Forms work
+- Navigation works
+
+Identify:
+
+- Missing pages
+- Placeholder pages
+- Empty pages
+- Partially implemented pages
+- Broken pages
+- Pages using mock data
+- Pages using obsolete APIs
+
+Complete legitimate missing functionality.
+
+---
+
+11. NAVIGATION AUDIT
+
+Click/test every navigation item.
+
+Check:
+
+- Header
+- Sidebar
+- Dashboard links
+- User menu
+- Admin menu
+- Footer
+- Mobile navigation
+- Back buttons
+- Breadcrumbs
+- Deep links
+
+Find:
+
+- 404 pages
+- Broken routes
+- Incorrect routes
+- Dead links
+- Links requiring authentication but not protected
+- Protected pages accessible without authorization
+
+Fix them.
+
+---
+
+12. API AUDIT
+
+Create an inventory of all API endpoints.
+
+For each endpoint verify:
+
+- Exists
+- Correct HTTP method
+- Authentication
+- Authorization
+- Input validation
+- Database interaction
+- Response schema
+- Error handling
+- Frontend compatibility
+
+Find frontend/backend mismatches.
+
+Check for:
+
+- Old endpoints
+- Renamed endpoints
+- Incorrect request fields
+- Incorrect response fields
+- Incorrect status codes
+- Missing error handling
+- Unhandled null values
+
+Fix both sides consistently.
+
+---
+
+13. FRONTEND STATE AUDIT
+
+Inspect all dynamic data.
+
+Check:
+
+- React state
+- Context
+- Query/cache state
+- Local storage
+- Session state
+- URL state
+- Form state
+
+Find cases where the UI displays stale data after:
+
+- Login
+- Registration
+- Profile update
+- Transaction
+- Trade
+- Admin update
+- Account update
+
+Implement correct invalidation/refetch behavior.
+
+Do not solve state problems with unnecessary full-page reloads.
+
+---
+
+14. MOBILE RESPONSIVENESS
+
+Test the complete application on mobile-sized screens.
+
+Fix:
+
+- Horizontal overflow
+- Broken tables
+- Broken modals
+- Navigation issues
+- Forms extending off-screen
+- Buttons becoming inaccessible
+- Text overflow
+- Dashboard cards
+- Charts
+- Trade/order interfaces
+- Admin pages
+
+Preserve the existing design language.
+
+---
+
+15. SECURITY AUDIT
+
+Perform a full application security review.
+
+Check:
+
+- Authentication
+- Authorization
+- RBAC
+- Admin access
+- User ownership
+- IDOR
+- Session security
+- Cookie security
+- CSRF protection where applicable
+- Input validation
+- Output sanitization
+- SQL/ORM safety
+- Rate limiting where appropriate
+- Secret exposure
+- Sensitive logging
+- API authorization
+- Financial operation authorization
+
+Check that a normal user cannot access another user's:
+
+- Profile
+- Account
+- Balance
+- Transactions
+- Orders
+- Portfolio
+- Private data
+
+Check that an authenticated non-admin cannot access admin functions.
+
+Do NOT weaken security controls to make features work.
+
+---
+
+16. ENVIRONMENT / PRODUCTION CONFIGURATION
+
+Inspect production environment configuration.
+
+Check for:
+
+- Missing environment variables
+- Incorrect variable names
+- Development URLs
+- Localhost references
+- Test API endpoints
+- Development database
+- Production database mismatch
+- Missing API credentials
+- Incorrect callback URLs
+- Incorrect webhook URLs
+- Incorrect CORS configuration
+- Incorrect production mode
+- Debug flags
+
+DO NOT expose secret values.
+
+Only report:
+
+VARIABLE_NAME = PRESENT/MISSING/UNUSED
+
+Never print actual secret values.
+
+---
+
+17. THIRD-PARTY INTEGRATIONS
+
+Identify every external integration used by the project.
+
+For each verify:
+
+- Configuration
+- Authentication
+- API endpoint
+- Request format
+- Response handling
+- Error handling
+- Timeout
+- Retry behavior
+- Production credentials
+- Webhook handling
+
+Check for integrations that work in development but fail in production.
+
+Do not fabricate successful API responses.
+
+---
+
+18. EMAIL / NOTIFICATIONS
+
+If email or notification functionality exists, test:
+
+- Verification
+- Password reset
+- Transaction notification
+- Account notification
+- Admin notification
+- Error handling
+
+If an email provider is not configured, the application must fail gracefully rather than crashing.
+
+---
+
+19. PERFORMANCE AUDIT
+
+Look for:
+
+- Excessive database queries
+- N+1 queries
+- Infinite polling
+- Excessive API calls
+- Large payloads
+- Unnecessary frontend re-renders
+- Memory leaks
+- Slow pages
+- Blocking requests
+
+Optimize only where justified.
+
+Do not sacrifice correctness for performance.
+
+---
+
+20. ERROR HANDLING
+
+Every important operation should have:
+
+LOADING
+→ SUCCESS
+→ EMPTY
+→ ERROR
+
+states.
+
+Users should receive useful messages rather than:
+
+- Blank pages
+- Infinite spinners
+- Raw database errors
+- Stack traces
+- Generic unexplained failures
+
+Never expose sensitive backend information to users.
+
+---
+
+21. REMOVE DEVELOPMENT / DEMO ARTIFACTS
+
+Search the entire repository for:
+
+- TODO
+- FIXME
+- temporary
+- test-only UI
+- mock data
+- fake balance
+- fake user
+- demo account
+- placeholder
+- localhost
+- console.log
+- debug mode
+- temporary bypass
+- development-only authentication bypass
+
+Do NOT blindly remove legitimate development tooling.
+
+Determine whether each item can reach production.
+
+Remove or properly isolate anything that should not be production-facing.
+
+---
+
+22. AUTOMATED TESTING
+
+Run all available:
+
+- TypeScript
+- ESLint
+- Unit tests
+- Integration tests
+- API tests
+- Authentication tests
+- Database tests
+- Security tests
+- Production build
+
+Fix failures.
+
+Do not simply suppress warnings/errors.
+
+Add regression tests for every major bug discovered.
+
+---
+
+23. END-TO-END TESTING
+
+Perform complete flows:
+
+New User
+
+Registration
+→ Login
+→ Profile
+→ Dashboard
+→ Account
+→ Main features
+→ Logout
+
+Existing User
+
+Login
+→ Dashboard
+→ Account
+→ Financial/trading functionality
+→ Transactions
+→ Settings
+→ Logout
+
+Admin
+
+Admin login
+→ Dashboard
+→ Users
+→ Customers
+→ User detail
+→ Search
+→ Filtering
+→ Administrative actions
+→ Logout
+
+Mobile
+
+Repeat critical user flows on mobile viewport.
+
+---
+
+24. PRODUCTION BUILD VERIFICATION
+
+Run:
+
+- TypeScript validation
+- ESLint
+- Tests
+- Database validation
+- Production build
+- Production startup
+- Health/readiness checks if implemented
+- "git diff --check"
+
+Then restart the actual application and confirm it runs cleanly.
+
+---
+
+25. FINAL CLEANUP
+
+Before declaring completion:
+
+Search again for:
+
+- Runtime errors
+- Failed API calls
+- Broken routes
+- Broken database calls
+- Missing pages
+- Mock financial data
+- Hard-coded balances
+- Unauthorized endpoints
+- Console errors
+- TODO/FIXME items that affect production
+- Environment mismatches
+
+Fix anything still blocking production.
+
+---
+
+26. DO NOT STOP AT THE FIRST ERROR
+
+This is a FULL APPLICATION REPAIR.
+
+If you discover one issue, investigate its dependencies.
+
+If fixing one issue reveals another issue, continue.
+
+Do not return after only fixing a single page.
+
+Do not say "the application appears to work" without actually testing it.
+
+---
+
+27. FINAL REPORT
+
+After completing the work, provide a detailed report.
+
+ROOT CAUSES
+
+Explain the real root cause of every major issue.
+
+FIXES
+
+List every major fix.
+
+USER REGISTRATION
+
+Explain exactly how user registration, profile creation, account creation, and Admin Panel visibility now work.
+
+FINANCIAL DATA
+
+Explain exactly where financial balances originate and verify that no financial values are hard-coded.
+
+PAGES
+
+List every page audited and every incomplete page completed.
+
+API
+
+List major API corrections.
+
+DATABASE
+
+List database/schema/query corrections.
+
+SECURITY
+
+List security issues found and fixed.
+
+PERFORMANCE
+
+List significant performance fixes.
+
+TEST RESULTS
+
+Provide exact results for:
+
+- TypeScript
+- ESLint
+- Unit tests
+- Integration tests
+- API tests
+- Auth tests
+- Database tests
+- Security tests
+- Production build
+- End-to-end tests
+
+REMAINING ISSUES
+
+List only genuine unresolved issues.
+
+Clearly separate:
+
+BLOCKER
+HIGH
+MEDIUM
+LOW
+
+FINAL STATUS
+
+Return exactly one:
+
+READY FOR PRODUCTION
+
+or
+
+NOT READY — BLOCKERS REMAIN
+
+If blockers remain, give the exact action required for each blocker.
+
+---
+
+CRITICAL RULES
+
+1. Do not rebuild the application.
+2. Do not change branding unnecessarily.
+3. Do not fabricate users.
+4. Do not fabricate financial transactions.
+5. Do not hard-code balances.
+6. Do not bypass authentication.
+7. Do not bypass authorization.
+8. Do not disable security controls.
+9. Do not delete production data to make tests pass.
+10. Do not expose secrets.
+11. Do not claim a feature is fixed without testing it.
+12. Do not stop after the first error.
+13. Fix root causes, not symptoms.
+14. Preserve all working functionality.
+15. Leave the application in a clean, tested, production-ready state.

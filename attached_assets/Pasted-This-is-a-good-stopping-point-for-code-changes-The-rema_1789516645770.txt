@@ -1,0 +1,89 @@
+This is a good stopping point for code changes. **The remaining blocker is environmental, not a missing implementation:** the production database must be legitimately unfrozen/enabled before Nova Trade can be validated as production-ready.
+
+The safest next action is to use the Replit UI to enable the production database, then rerun the validation—not to make another code change that attempts to work around it.
+
+### Exact next steps in Replit
+
+1. Open the **Nova Trade** Replit project.
+2. Open **Database** / **Publishing**.
+3. Locate the **production database** associated with the published deployment.
+4. **Unfreeze / enable the production database** using Replit's supported control.
+5. Do **not** reset, delete, or replace the database.
+6. Re-publish using the normal Replit Publish workflow.
+7. If Replit presents a schema comparison or migration prompt, **review it before confirming**. Don't accept destructive changes automatically.
+8. Once deployment has access to the database, run the final validation.
+
+### Then give Replit this short continuation prompt
+
+```text
+NOVA TRADE — RESUME FINAL PRODUCTION VALIDATION
+
+The production database has now been enabled through the supported Replit workflow.
+
+Do NOT redesign or rebuild existing functionality. Do NOT bypass Clerk, MFA, authorization, database protections, or accounting controls.
+
+Resume from the previous production-readiness state.
+
+1. Verify the published deployment is actually connected to the intended production database.
+2. Verify production schema, indexes, constraints, and required tables without destructive mutations.
+3. Run accounting reconciliation.
+4. Verify deposit approval:
+   - portfolio credit
+   - wallet synchronization
+   - wallet transaction
+   - CAPITAL_ALLOCATION event
+   - request status
+   - request-ID idempotency
+5. Verify withdrawal approval:
+   - portfolio debit
+   - wallet synchronization
+   - negative signed wallet transaction
+   - WITHDRAWAL event
+   - request status
+   - request-ID idempotency
+6. Perform legitimate browser validation with test accounts:
+   - Clerk signup
+   - email verification
+   - UNDER_REVIEW
+   - Admin login
+   - Admin MFA
+   - Admin preflight
+   - customer authorization
+   - wallet/portfolio provisioning
+   - ACTIVE transition
+   - customer dashboard
+   - LONG trade
+   - LONG close
+   - SHORT trade
+   - SHORT cover
+   - deposit
+   - withdrawal
+   - notifications
+   - accounting/history
+   - logout/login/reload persistence
+7. Perform two-user isolation testing.
+8. Verify Admin customer scoping.
+9. Verify no public Admin/dashboard/financial access.
+10. Verify database-outage handling still returns controlled 503 responses.
+11. Run:
+   - release smoke
+   - automated tests
+   - API typecheck
+   - frontend typecheck
+   - builds
+   - git diff --check
+   - security regression search
+12. Inspect deployment/runtime logs for persistent errors.
+13. Do not use real customer funds or destructive production transactions.
+14. Do not force profitable or losing trading outcomes; market-authoritative pricing must determine P/L.
+
+IMPORTANT:
+Only mark Nova Trade "PRODUCTION READY" if the production database is genuinely accessible AND the critical authenticated browser flows have actually passed.
+
+If any manual Replit action or legitimate test-account action remains, report it precisely rather than claiming success.
+
+Return the final release matrix with:
+AREA | PASS/BLOCKED | EVIDENCE | REMAINING ACTION
+```
+
+**Current status:** Nova Trade's codebase is substantially hardened and the latest automated verification is **23/23 release checks + 5/5 automated tests**, but the production release remains blocked until the database is enabled and the live authenticated flows are actually exercised.

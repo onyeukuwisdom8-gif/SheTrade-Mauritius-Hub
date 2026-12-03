@@ -1,0 +1,1044 @@
+Yes. Since those trading controls are already implemented, the next prompt should **preserve them and build the remaining production functionality around them**, rather than replacing them. Here is the combined copy-and-paste prompt:
+
+Continue from the CURRENT Nova Trade implementation.
+
+Do NOT rebuild the application from scratch.
+
+Do NOT undo or replace the already-implemented four-action trading model.
+
+Preserve all working functionality and complete the remaining missing functionality, synchronization, debugging, testing, and production-readiness work.
+
+The objective is to leave Nova Trade as a complete, stable, secure, fully functional website ready for production publishing.
+
+==================================================
+
+# EXISTING TRADING MODEL — PRESERVE THIS
+
+==================================================
+
+The application now uses the standard four-action trading model:
+
+1. BUY / LONG
+
+   * Opens a long position.
+
+2. SELL / SHORT
+
+   * Opens a short position.
+
+3. SELL LONG
+
+   * Closes an existing long position.
+
+4. BUY SHORT TO COVER
+
+   * Closes an existing short position.
+
+The following fixes are already implemented and MUST remain:
+
+* Prevent repeated close clicks while settlement is processing.
+* Visible "Closing..." feedback.
+* Clear success messages.
+* Clear server-error messages.
+* Main Trading Portal updated.
+* Positions page updated.
+* Server-authoritative pricing preserved.
+* Atomic close-position settlement preserved.
+* Mobile layout preserved.
+
+Previously verified:
+
+* Nova Trade TypeScript check passes.
+* Production frontend build passes.
+* `git diff --check` passes.
+* Frontend workflow restarts successfully.
+* No new browser runtime errors.
+* API workflow remains operational.
+
+There is a Clerk development-key browser warning. Treat this separately from the trading functionality and verify production authentication configuration before publishing.
+
+==================================================
+
+# 1. DO NOT REGRESS EXISTING TRADING FUNCTIONALITY
+
+==================================================
+
+Before making changes, inspect the existing implementation.
+
+Confirm all four actions continue to work:
+
+BUY / LONG
+SELL / SHORT
+SELL LONG
+BUY SHORT TO COVER
+
+Verify that:
+
+* Long positions open correctly.
+* Short positions open correctly.
+* Long positions close correctly.
+* Short positions close correctly.
+* Position quantities are validated.
+* Users cannot close nonexistent positions.
+* Users cannot close more quantity than they own.
+* Duplicate close requests are prevented.
+* Settlement is atomic.
+* Server-side pricing remains authoritative.
+* Frontend cannot manipulate execution price.
+* Successful settlement updates balances/positions correctly.
+* Failed settlement rolls back correctly.
+
+Do not move financial logic into the frontend.
+
+==================================================
+
+# 2. FIX ALL REMAINING RUNTIME ERRORS
+
+==================================================
+
+Perform a complete application-wide runtime audit.
+
+Inspect:
+
+* Browser console.
+* Server logs.
+* API logs.
+* Database errors.
+* Network requests.
+* Authentication.
+* Authorization.
+* React rendering.
+* State management.
+* Data fetching.
+* Error boundaries.
+* Loading states.
+* Forms.
+* Modals.
+* Tables.
+* Charts.
+* Navigation.
+
+Find and FIX every real runtime error.
+
+Do not merely suppress warnings.
+
+Do not stop after fixing the first issue.
+
+==================================================
+
+# 3. FIX USER REGISTRATION → ADMIN PANEL
+
+==================================================
+
+Audit the complete lifecycle:
+
+SIGNUP
+→ AUTHENTICATION
+→ `/registration/pending`
+→ JIT PROVISIONING
+→ `profiles`
+→ ACCOUNT/CUSTOMER
+→ ADMIN PANEL
+
+Ensure every legitimate registered user appears in the Admin Panel.
+
+Investigate:
+
+* Failed profile creation.
+* Failed JIT provisioning.
+* Race conditions.
+* Missing profile.
+* Incorrect user ID.
+* Incorrect account ID.
+* Incorrect environment/database.
+* Pagination.
+* Filters.
+* Search.
+* Stale cache.
+* Incorrect API response.
+* Frontend state.
+* Silent backend errors.
+
+Ensure:
+
+`get_all_users`
+
+returns the complete legitimate user population.
+
+Verify consistency with:
+
+`get_user_detail`
+
+and:
+
+`admin_get_customers`
+
+A new user must not require a manual browser reload before appearing where appropriate.
+
+Prevent duplicate profiles/accounts.
+
+Do not fabricate users.
+
+==================================================
+
+# 4. FIX BALANCE CONSISTENCY
+
+==================================================
+
+Audit the complete balance flow:
+
+DATABASE
+→ ACCOUNT/LEDGER
+→ BACKEND
+→ API
+→ FRONTEND QUERY
+→ STATE
+→ DASHBOARD
+→ TRADE PORTAL
+→ POSITIONS
+→ ORDER VALIDATION
+
+Previously identified issue:
+
+The account may contain approximately $10,000 available cash while the Trade Portal displays $0.
+
+Find the exact root cause.
+
+Check:
+
+* User ID.
+* Account ID.
+* Portfolio ID.
+* Profile ID.
+* API field names.
+* `availableCash`.
+* `cashBalance`.
+* Decimal serialization.
+* Number conversion.
+* Null handling.
+* `|| 0` fallbacks.
+* Query keys.
+* Cache.
+* Race conditions.
+* Loading states.
+* Mock data.
+* Development data.
+* Production database.
+
+FIX THE ROOT CAUSE.
+
+Never hard-code $10,000.
+
+Never create a fake deposit.
+
+Never modify financial records merely to make the UI display the expected number.
+
+The Trade Portal must use the authoritative financial source.
+
+==================================================
+
+# 5. PROFIT AND LOSS
+
+==================================================
+
+Complete the user-facing P/L functionality.
+
+The user dashboard should display, underneath the main balance/account section:
+
+* Available Cash
+* Account Balance
+* Portfolio Value
+* Invested Value
+* Unrealized P/L
+* Realized P/L
+* Total P/L
+* Today's P/L
+* Open Positions
+* Recent Trades
+
+P/L must be calculated from authoritative server-side position/execution data.
+
+For long positions:
+
+P/L = quantity × (current price - entry price)
+
+For short positions:
+
+P/L = quantity × (entry price - current price)
+
+Correctly account for:
+
+* Partial closes.
+* Multiple entries.
+* Average entry price.
+* Fees/commissions where supported.
+* Partial fills.
+* Complete position closure.
+
+Do not implement separate conflicting P/L calculations in different frontend components.
+
+==================================================
+
+# 6. USER TRADE HISTORY
+
+==================================================
+
+Complete the Recent Trades section.
+
+Display:
+
+* Asset.
+* BUY / SELL.
+* LONG / SHORT.
+* Quantity.
+* Entry price.
+* Exit price.
+* Current price.
+* Open time.
+* Close time.
+* Status.
+* Invested amount.
+* Profit/loss.
+* Profit/loss percentage.
+
+Create/complete:
+
+* Trade History.
+* Trade Detail.
+* Open Positions.
+* Order History.
+
+Include:
+
+* Search.
+* Filtering.
+* Date range.
+* Asset.
+* Direction.
+* Status.
+* Profit/loss.
+
+==================================================
+
+# 7. ADMIN → USER FRONTEND SYNCHRONIZATION
+
+==================================================
+
+Implement reliable synchronization between authorized Admin Panel operations and user-facing state.
+
+When an administrator changes a legitimate platform configuration, the appropriate frontend state must update automatically or through controlled refetch/invalidation.
+
+Examples:
+
+* Trading session status.
+* Asset availability.
+* Simulation/test scenario.
+* Platform announcement.
+* User status.
+* Account status.
+* Order status.
+* Trading limits.
+* Market configuration.
+
+Use the existing architecture.
+
+Prefer:
+
+* WebSockets.
+* SSE.
+* Event-based invalidation.
+* Targeted query refetch.
+
+Do not use excessive polling.
+
+==================================================
+
+# 8. TRANSPARENT SIMULATION / DEMO ENGINE
+
+==================================================
+
+If administrator-controlled price paths or outcomes are required for testing/demo purposes, implement them ONLY as an explicitly labelled:
+
+SIMULATION
+or
+DEMO MARKET
+
+environment.
+
+Admins may configure:
+
+* Asset.
+* Scenario name.
+* Start time.
+* End time.
+* Starting price.
+* Target price.
+* Direction.
+* Duration.
+* Status.
+* Visibility.
+
+The server must be authoritative.
+
+The frontend should reflect the current simulation state.
+
+Clearly display:
+
+SIMULATION
+
+on:
+
+* Chart.
+* Price.
+* Trade.
+* Position.
+* P/L.
+* History.
+
+Never present administrator-controlled simulated outcomes as genuine external market results.
+
+Live trading must remain separated and use authoritative market/execution data.
+
+==================================================
+
+# 9. ADMIN TRADING MANAGEMENT
+
+==================================================
+
+Complete the Admin Trading area.
+
+Provide appropriate controls for:
+
+* View orders.
+* View positions.
+* View trades.
+* View execution status.
+* View user account.
+* View trading activity.
+* View simulation scenarios.
+* View audit history.
+
+Sensitive operations must require proper authorization.
+
+Every administrative financial action must be auditable.
+
+Do not allow administrators to secretly rewrite completed financial history.
+
+==================================================
+
+# 10. ADMIN AUDIT LOGS
+
+==================================================
+
+Implement/complete immutable audit records for sensitive administrative actions.
+
+Record where appropriate:
+
+* Admin identity.
+* Action.
+* Target.
+* Timestamp.
+* Previous state.
+* New state.
+* Request metadata if already supported.
+
+Never record:
+
+* Passwords.
+* Tokens.
+* API secrets.
+* Private credentials.
+
+==================================================
+
+# 11. COMPLETE ALL MISSING PAGES
+
+==================================================
+
+Inventory every application route.
+
+Identify:
+
+* Missing.
+* Empty.
+* Placeholder.
+* Partially implemented.
+* Broken.
+* Mock-data driven.
+* Obsolete API driven.
+
+Complete every legitimate missing page.
+
+Verify at minimum:
+
+PUBLIC:
+
+* Home/Landing.
+* Login.
+* Registration.
+* Forgot Password.
+* Verification where applicable.
+
+USER:
+
+* Dashboard.
+* Account.
+* Profile.
+* Settings.
+* Security.
+* Trade Portal.
+* Portfolio.
+* Positions.
+* Orders.
+* Trade History.
+* Trade Detail.
+* Transactions.
+* Notifications.
+
+ADMIN:
+
+* Admin Dashboard.
+* Users.
+* Customers.
+* User Detail.
+* Accounts.
+* Trading.
+* Orders.
+* Positions.
+* Transactions.
+* Simulation.
+* Audit Logs.
+* Notifications.
+* Settings.
+
+Only add pages appropriate to the existing product.
+
+==================================================
+
+# 12. NAVIGATION AUDIT
+
+==================================================
+
+Test every:
+
+* Header link.
+* Sidebar link.
+* Dashboard link.
+* Admin link.
+* User menu.
+* Mobile navigation.
+* Back button.
+* Breadcrumb.
+* Deep link.
+
+Fix:
+
+* 404.
+* Broken route.
+* Incorrect route.
+* Dead link.
+* Unauthorized route.
+* Missing protected-route enforcement.
+
+==================================================
+
+# 13. API AUDIT
+
+==================================================
+
+Inventory every API endpoint.
+
+For each verify:
+
+* Route exists.
+* Correct HTTP method.
+* Authentication.
+* Authorization.
+* Input validation.
+* Database query.
+* Response format.
+* Error handling.
+* Frontend compatibility.
+
+Find and fix old API references.
+
+Do not leave frontend code calling nonexistent legacy endpoints.
+
+==================================================
+
+# 14. DATABASE / DATA INTEGRITY
+
+==================================================
+
+Audit relationships between:
+
+Users
+Profiles
+Accounts
+Balances
+Portfolios
+Positions
+Orders
+Trades
+Transactions
+Simulation Scenarios
+Audit Logs
+Notifications
+
+Verify:
+
+* Foreign keys.
+* Unique constraints.
+* Null handling.
+* Monetary precision.
+* Transaction boundaries.
+* Idempotency.
+* Race conditions.
+
+Do not delete real production data.
+
+Do not modify genuine financial history to make tests pass.
+
+==================================================
+
+# 15. SECURITY
+
+==================================================
+
+Perform a complete security audit.
+
+Verify:
+
+* Authentication.
+* RBAC.
+* Admin authorization.
+* User ownership.
+* IDOR protection.
+* Session security.
+* API authorization.
+* Input validation.
+* Financial authorization.
+* Secure cookies.
+* Secret handling.
+* Rate limiting where appropriate.
+
+Normal users must NOT be able to:
+
+* Access admin APIs.
+* Change another user's account.
+* Change balances.
+* Change P/L.
+* Change trade history.
+* Control simulations.
+* Access another user's private data.
+
+Do not weaken security.
+
+==================================================
+
+# 16. CLERK PRODUCTION CONFIGURATION
+
+==================================================
+
+Investigate the existing Clerk development-key browser warning.
+
+Determine whether the deployed production environment is using development Clerk keys.
+
+If production configuration is incorrectly using development credentials:
+
+* Identify the configuration problem.
+* Prepare/fix the application configuration using the correct production environment variables.
+* Verify production publish settings.
+* Do not expose key values.
+* Do not print secret values.
+
+Report only variable names and configuration status.
+
+Do not treat the browser warning as harmless until production configuration has been verified.
+
+==================================================
+
+# 17. MOBILE RESPONSIVENESS
+
+==================================================
+
+Test:
+
+* Dashboard.
+* Trade Portal.
+* Positions.
+* Orders.
+* Portfolio.
+* Transactions.
+* Admin Panel.
+
+Fix:
+
+* Overflow.
+* Broken tables.
+* Charts.
+* Forms.
+* Modals.
+* Navigation.
+* Buttons.
+* Cards.
+
+Preserve the current design.
+
+==================================================
+
+# 18. PERFORMANCE
+
+==================================================
+
+Audit:
+
+* API frequency.
+* Polling.
+* Database queries.
+* N+1 queries.
+* Frontend re-renders.
+* Cache behavior.
+* Large payloads.
+* Memory leaks.
+
+Optimize only where justified.
+
+==================================================
+
+# 19. ERROR / LOADING / EMPTY STATES
+
+==================================================
+
+Every important feature must support:
+
+LOADING
+SUCCESS
+EMPTY
+ERROR
+
+Ensure users never receive:
+
+* Blank page.
+* Infinite spinner.
+* Raw stack trace.
+* Database error.
+* Unexplained failure.
+
+==================================================
+
+# 20. PRODUCTION DATA / MOCK DATA
+
+==================================================
+
+Search the entire project for:
+
+* Hard-coded balances.
+* Mock users.
+* Fake trades.
+* Fake transactions.
+* Demo balances.
+* Static P/L.
+* Test accounts.
+* Placeholder values.
+* Development-only endpoints.
+
+Remove or isolate anything that could incorrectly appear in production.
+
+Do not remove legitimate test infrastructure unnecessarily.
+
+==================================================
+
+# 21. TESTING
+
+==================================================
+
+Run:
+
+* TypeScript.
+* ESLint.
+* Unit tests.
+* Integration tests.
+* API tests.
+* Authentication tests.
+* Database tests.
+* Security tests.
+* Production frontend build.
+* Production backend build if applicable.
+* `git diff --check`.
+* Browser smoke tests.
+
+Add regression tests for:
+
+1. User registration.
+2. Profile/JIT provisioning.
+3. Admin user visibility.
+4. Balance consistency.
+5. BUY/LONG.
+6. SELL/SHORT.
+7. SELL LONG.
+8. BUY SHORT TO COVER.
+9. Duplicate close prevention.
+10. Atomic settlement.
+11. P/L calculation.
+12. Admin synchronization.
+13. Simulation synchronization.
+14. Authorization.
+15. Production authentication.
+
+==================================================
+
+# 22. END-TO-END TEST
+
+==================================================
+
+Test a new user:
+
+REGISTER
+→ LOGIN
+→ PROFILE
+→ DASHBOARD
+→ BALANCE
+→ TRADE PORTAL
+→ BUY/LONG
+→ POSITION
+→ SELL LONG
+→ P/L
+→ TRADE HISTORY
+→ LOGOUT
+
+Then test:
+
+SELL/SHORT
+→ POSITION
+→ BUY SHORT TO COVER
+→ P/L
+→ HISTORY
+
+Then test Admin:
+
+ADMIN LOGIN
+→ ADMIN DASHBOARD
+→ USERS
+→ NEW USER
+→ USER DETAIL
+→ TRADING
+→ ORDERS
+→ POSITIONS
+→ AUDIT LOG
+
+Then, if simulation functionality exists:
+
+ADMIN
+→ CREATE SIMULATION
+→ SCHEDULE
+→ START
+→ SERVER STATE
+→ USER FRONTEND
+→ SIMULATED PRICE
+→ SIMULATED P/L
+→ COMPLETE
+→ HISTORY
+
+Verify that simulation records are never mixed with genuine live financial records.
+
+==================================================
+
+# 23. PRODUCTION SMOKE TEST
+
+==================================================
+
+Before declaring the project ready, verify:
+
+* Application starts.
+* Authentication works.
+* Registration works.
+* Users are provisioned.
+* Admin sees registered users.
+* Dashboard works.
+* Balance works.
+* Trade Portal works.
+* Four trading actions work.
+* Positions work.
+* Orders work.
+* P/L works.
+* Trade history works.
+* Transactions work.
+* Settings work.
+* Admin Panel works.
+* Mobile works.
+* APIs work.
+* Database works.
+* Production build works.
+* No critical browser runtime errors.
+* No critical server runtime errors.
+* No critical API failures.
+
+==================================================
+
+# 24. FINAL PRODUCTION CLEANUP
+
+==================================================
+
+Search again for:
+
+* TODO.
+* FIXME.
+* Placeholder.
+* Mock financial data.
+* Hard-coded financial values.
+* Development-only authentication.
+* Development-only API.
+* Localhost URLs.
+* Broken routes.
+* Dead buttons.
+* Console errors.
+* Obsolete APIs.
+* Incorrect database references.
+
+Fix every production-impacting issue.
+
+==================================================
+
+# 25. FINAL REPORT
+
+==================================================
+
+At the end provide a detailed report.
+
+## ROOT CAUSES
+
+List the root cause of every significant issue.
+
+## USER REGISTRATION
+
+Explain why users were missing from the Admin Panel and exactly how it was fixed.
+
+## BALANCE
+
+Explain why the Trade Portal could show $0 and exactly how it was fixed.
+
+## TRADING
+
+Confirm the four-action model:
+
+BUY / LONG
+SELL / SHORT
+SELL LONG
+BUY SHORT TO COVER
+
+Confirm that server-authoritative pricing and atomic settlement remain intact.
+
+## PROFIT / LOSS
+
+Explain how realized and unrealized P/L are calculated and sourced.
+
+## ADMIN SYNCHRONIZATION
+
+Explain how authorized Admin Panel changes propagate to the appropriate user-facing frontend.
+
+## SIMULATION
+
+Explain how simulation/demo scenarios are separated from real market trading.
+
+## PAGES
+
+List every completed page.
+
+## RUNTIME ERRORS
+
+List every significant runtime error fixed.
+
+## API
+
+List major API fixes.
+
+## DATABASE
+
+List major database/data-flow fixes.
+
+## SECURITY
+
+List security issues discovered and fixed.
+
+## CLERK
+
+Report whether the production authentication configuration is using the correct production configuration.
+
+Do NOT expose credentials or secret values.
+
+## TEST RESULTS
+
+Provide exact results for:
+
+TypeScript
+ESLint
+Unit Tests
+Integration Tests
+API Tests
+Auth Tests
+Database Tests
+Security Tests
+Production Build
+Browser Tests
+End-to-End Tests
+
+## REMAINING ISSUES
+
+Categorize unresolved issues:
+
+BLOCKER
+HIGH
+MEDIUM
+LOW
+
+Do not hide unresolved problems.
+
+==================================================
+
+# FINAL STATUS
+
+==================================================
+
+Return:
+
+READY FOR PRODUCTION
+
+ONLY if the complete application has actually passed the required tests.
+
+Otherwise return:
+
+NOT READY — BLOCKERS REMAIN
+
+and identify exactly what remains.
+
+==================================================
+
+# ABSOLUTE RULES
+
+==================================================
+
+1. Do not rebuild from scratch.
+2. Do not remove the four-action trading model.
+3. Do not hard-code financial balances.
+4. Do not fabricate users.
+5. Do not fabricate trades.
+6. Do not fabricate transactions.
+7. Do not secretly manipulate real-user trading outcomes.
+8. Do not represent simulation results as genuine market results.
+9. Do not bypass authentication.
+10. Do not bypass authorization.
+11. Do not weaken financial safeguards.
+12. Do not delete real production data.
+13. Do not expose secrets.
+14. Do not merely suppress errors.
+15. Do not stop after the first bug.
+16. Fix root causes.
+17. Test every critical flow.
+18. Preserve all existing working functionality.
+19. Complete all legitimate missing pages.
+20. Do not declare production-ready until the actual deployed application has been tested.
+
+The final objective is:
+
+A COMPLETE, STABLE, SECURE, DATA-CONSISTENT, FULLY FUNCTIONAL NOVA TRADE WEBSITE THAT IS READY TO PUBLISH TO PRODUCTION.

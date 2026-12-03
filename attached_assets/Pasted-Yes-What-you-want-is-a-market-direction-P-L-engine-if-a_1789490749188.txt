@@ -1,0 +1,905 @@
+Yes. What you want is a **market-direction P/L engine**: if a user opens a position and the market moves against that position, the unrealized P/L becomes negative; when the position is closed, that loss becomes realized and is reflected in the account balance and ledger.
+
+The important part is that the loss must be determined by the **authoritative market price**, not secretly forced by Admin.
+
+Use this continuation prompt:
+
+# NOVA TRADE — BUILD MARKET-BASED TRADING P/L AND COMPLETE ACCOUNT REFLECTION
+
+Continue from the current implementation.
+
+The Admin Customer Detail milestone is complete. Now make the actual trading behavior operate as a coherent market-based trading system.
+
+The core requirement is:
+
+**When a user places a BUY/LONG or SELL/SHORT position, the position's P/L must respond to the actual authoritative market price. If the market moves against the user's position, the position shows a loss. If the market moves in favor of the position, it shows a gain. When the user or authorized Admin closes the position, the final P/L is settled into the account.**
+
+Do NOT hard-code or secretly force a loss.
+
+The result must be determined by:
+
+**Entry Price → Authoritative Current Market Price → Position Direction → Quantity → P/L → Settlement → Account Balance**
+
+---
+
+# 1. PRESERVE EXISTING ARCHITECTURE
+
+Do not replace the completed systems.
+
+Preserve:
+
+- Centralized server-authoritative valuation
+- Bid valuation for Long positions
+- Ask valuation for Short positions
+- Persisted `positions.pnl`
+- Canonical portfolio selection
+- Canonical wallet selection
+- Available cash
+- Trading balance
+- Reserved funds
+- Equity
+- Buying power
+- Server-authoritative pricing
+- Atomic settlement
+- Four-action trading model
+- Simulated accounting engine
+- `simulated_operations`
+- `accounting_events`
+- Wallet transactions
+- Notifications
+- Audit records
+- Admin Customer Detail
+- Admin close flow
+- Admin RBAC/MFA
+- Existing signup/account provisioning
+- Existing customer list synchronization
+
+Fix root causes rather than creating duplicate systems.
+
+---
+
+# 2. IMPLEMENT AUTHORITATIVE MARKET-BASED P/L
+
+Create or complete one centralized backend valuation/P&L service.
+
+Every page must consume the same authoritative result.
+
+The service must determine:
+
+- Entry price
+- Current market price
+- Direction
+- Quantity
+- Position value
+- Unrealized P/L
+- Realized P/L where closed
+- Equity
+- Buying power
+
+Do not independently calculate authoritative P/L in:
+
+- Dashboard
+- Overview
+- Portfolio
+- Positions
+- Trading Portal
+- Performance
+- Admin Customer Detail
+
+Those pages should consume the centralized backend result.
+
+---
+
+# 3. LONG / BUY POSITION BEHAVIOR
+
+When a user opens:
+
+**BUY / LONG**
+
+record the authoritative entry price.
+
+For a Long position:
+
+```text
+Market price rises above entry
+→ Unrealized profit
+
+Market price falls below entry
+→ Unrealized loss
+```
+
+Use the existing server-side valuation convention:
+
+**Long positions are valued using the authoritative bid price.**
+
+Conceptually:
+
+```text
+Long P/L =
+(Current Bid - Entry Price) × Quantity
+```
+
+Use the application's existing quantity/contract/multiplier rules where applicable.
+
+Do not duplicate this calculation in the frontend.
+
+---
+
+# 4. SHORT / SELL POSITION BEHAVIOR
+
+When a user opens:
+
+**SELL / SHORT**
+
+record the authoritative entry price.
+
+For a Short position:
+
+```text
+Market price falls below entry
+→ Unrealized profit
+
+Market price rises above entry
+→ Unrealized loss
+```
+
+Use the existing server-side valuation convention:
+
+**Short positions are valued using the authoritative ask price.**
+
+Conceptually:
+
+```text
+Short P/L =
+(Entry Price - Current Ask) × Quantity
+```
+
+Again, use the application's existing instrument multiplier/contract rules if applicable.
+
+---
+
+# 5. "WRONG ORDER" MUST PRODUCE A LOSS NATURALLY
+
+Implement the behavior the user requested as market-based directionality.
+
+Example:
+
+### User buys at 100
+
+```text
+BUY / LONG
+Entry = 100
+```
+
+If authoritative bid becomes:
+
+```text
+95
+```
+
+the position should show a negative unrealized P/L.
+
+If the user closes at that price, the negative P/L becomes the realized loss.
+
+---
+
+### User sells short at 100
+
+```text
+SELL / SHORT
+Entry = 100
+```
+
+If authoritative ask becomes:
+
+```text
+105
+```
+
+the position should show a negative unrealized P/L.
+
+If the user closes at that price, the negative P/L becomes the realized loss.
+
+Do NOT guarantee that every "wrong order" loses.
+
+The market price must determine the result.
+
+---
+
+# 6. LIVE UNREALIZED P/L
+
+Complete the centralized live unrealized P/L implementation.
+
+The following must display the same server-authoritative value:
+
+- Dashboard
+- Overview
+- Portfolio
+- Positions
+- Trading Portal
+- Performance
+- Admin Customer Detail
+
+When market prices change, unrealized P/L should update through the existing valuation polling/realtime architecture.
+
+Avoid different pages showing different P/L values.
+
+---
+
+# 7. REALIZED P/L ON CLOSE
+
+When a position is closed:
+
+### Long
+
+```text
+SELL LONG
+```
+
+### Short
+
+```text
+BUY SHORT TO COVER
+```
+
+The server must:
+
+1. Obtain the authoritative closing price.
+2. Calculate final P/L.
+3. Persist the final value to:
+
+`positions.pnl`
+
+4. Mark the position closed.
+5. Release reserved funds.
+6. Update the portfolio.
+7. Update the wallet.
+8. Create the appropriate wallet transaction.
+9. Create the appropriate accounting event.
+10. Create an audit event.
+11. Create notification.
+12. Update trade history.
+13. Update performance metrics.
+14. Return authoritative updated account balances.
+
+---
+
+# 8. LOSS MUST ACTUALLY AFFECT ACCOUNTING
+
+If a position closes at a loss, the loss must flow through the accounting system.
+
+Example:
+
+```text
+Position opened
+↓
+Funds reserved
+↓
+Market moves against position
+↓
+Unrealized P/L becomes negative
+↓
+Position closed
+↓
+Final loss calculated
+↓
+positions.pnl persisted
+↓
+Reserved funds released
+↓
+Realized loss accounted
+↓
+Wallet updated
+↓
+Portfolio updated
+↓
+Ledger transaction created
+↓
+Account balance updated
+↓
+Dashboard updated
+```
+
+Do not merely display a negative number while leaving the financial state unchanged.
+
+---
+
+# 9. PROFIT MUST ALSO WORK
+
+The system must work symmetrically.
+
+If the market moves in favor of the position:
+
+```text
+Position
+→ Positive Unrealized P/L
+→ Close
+→ Positive Realized P/L
+→ Settlement
+→ Account state updated
+```
+
+Do not build a loss-only mechanism.
+
+The same authoritative settlement engine must support:
+
+- profit
+- loss
+- break-even
+
+---
+
+# 10. SPREAD / BID / ASK
+
+Preserve the existing bid/ask convention.
+
+For Long:
+
+**Current valuation/close uses Bid.**
+
+For Short:
+
+**Current valuation/close uses Ask.**
+
+Do not use one generic market price if the existing market-data architecture provides bid/ask.
+
+Make sure the displayed P/L matches the same price that the settlement engine will use.
+
+---
+
+# 11. ADMIN CUSTOMER DETAIL
+
+The existing Admin Customer Detail page must now show the complete market-based trading state.
+
+For every open position show:
+
+- Instrument
+- Direction
+- Quantity
+- Entry Price
+- Current Bid/Ask as appropriate
+- Position Value
+- Reserved Funds
+- Unrealized P/L
+- Open Time
+- Status
+
+For closed positions show:
+
+- Entry Price
+- Exit Price
+- Quantity
+- Direction
+- Final P/L
+- Close Time
+- Settlement status
+
+Admin must see the same authoritative P/L that the customer sees.
+
+---
+
+# 12. ADMIN CLOSE TRADE
+
+Preserve the existing Admin close flow.
+
+Admin may close an eligible position through:
+
+### Long
+
+`SELL LONG`
+
+### Short
+
+`BUY SHORT TO COVER`
+
+The Admin close must use the same settlement service as the customer.
+
+Do NOT create:
+
+```text
+User Settlement Engine
+```
+
+and
+
+```text
+Admin Settlement Engine
+```
+
+There should be one authoritative settlement engine with authorization context.
+
+---
+
+# 13. USER DASHBOARD REFLECTION
+
+When a position changes:
+
+- opening
+- price movement
+- closing
+- profit
+- loss
+- settlement
+
+the affected user's dashboard must update.
+
+Synchronize:
+
+- Available Balance
+- Available Cash
+- Trading Balance
+- Reserved Funds
+- Equity
+- Buying Power
+- Realized P/L
+- Unrealized P/L
+- Open Positions
+- Closed Positions
+- Recent Trades
+- Transactions
+
+Use authoritative backend state.
+
+Do not rely on local browser arithmetic.
+
+---
+
+# 14. ADMIN REFLECTION
+
+When a user places or closes a trade, Admin should be able to see the update in:
+
+- Customers
+- Customer Detail
+- Orders
+- Trades
+- Positions
+- Transactions
+- Accounting Events
+- Audit Logs
+
+If the Admin Panel is open, use the existing invalidation/realtime/polling architecture to refresh the relevant information.
+
+---
+
+# 15. ORDER LIFECYCLE
+
+Make sure the complete lifecycle works:
+
+```text
+USER SIGNUP
+↓
+ACCOUNT PROVISIONING
+↓
+AVAILABLE CAPITAL
+↓
+USER PLACES BUY/LONG OR SELL/SHORT
+↓
+ORDER CREATED
+↓
+AUTHORITATIVE ENTRY PRICE
+↓
+POSITION CREATED
+↓
+FUNDS RESERVED
+↓
+MARKET PRICE CHANGES
+↓
+UNREALIZED P/L UPDATES
+↓
+MARKET MOVES AGAINST POSITION
+↓
+UNREALIZED LOSS
+↓
+USER OR ADMIN CLOSES POSITION
+↓
+AUTHORITATIVE EXIT PRICE
+↓
+REALIZED P/L
+↓
+ATOMIC SETTLEMENT
+↓
+BALANCE UPDATE
+↓
+LEDGER
+↓
+TRANSACTION
+↓
+NOTIFICATION
+↓
+USER DASHBOARD
+↓
+ADMIN CUSTOMER DETAIL
+```
+
+---
+
+# 16. PREVENT FALSE / FABRICATED PRICES
+
+The browser must never be able to submit an arbitrary closing price and determine its own P/L.
+
+The server must obtain/validate the authoritative market price.
+
+Reject or ignore client attempts to provide fabricated:
+
+- entry prices
+- closing prices
+- P/L
+- balance
+- equity
+- buying power
+
+The client may display estimates, but authoritative settlement must happen server-side.
+
+---
+
+# 17. STALE PRICE PROTECTION
+
+Before closing a position:
+
+1. Fetch/validate the current authoritative market price.
+2. Apply the existing price freshness rules.
+3. Reject or safely handle stale/unavailable pricing.
+4. Do not settle against an invalid or fabricated price.
+
+Return a clear error if market data is unavailable.
+
+Do not silently create a fake price.
+
+---
+
+# 18. ACCOUNTING INTEGRATION
+
+Connect trading P/L to the existing accounting event model.
+
+Use appropriate events such as:
+
+```text
+TRADE_RESERVATION
+TRADE_RELEASE
+TRADE_PROFIT
+TRADE_LOSS
+```
+
+Ensure the event references the appropriate:
+
+- user
+- account
+- position
+- trade/order
+- amount
+- currency
+- timestamp
+- settlement/reference ID
+
+Settlement must remain idempotent.
+
+Repeated close requests must never apply the same P/L twice.
+
+---
+
+# 19. CONCURRENCY PROTECTION
+
+Test simultaneous close requests.
+
+Example:
+
+```text
+User clicks Close
++
+Admin clicks Close
++
+Browser retries Close
+```
+
+Only one settlement should succeed.
+
+The others should receive a safe already-settled/already-closed response.
+
+Never:
+
+- settle twice
+- release reserved funds twice
+- apply P/L twice
+- create duplicate ledger transactions
+- create duplicate accounting events
+
+---
+
+# 20. TRADE HISTORY
+
+Trade History must accurately show:
+
+### Long lifecycle
+
+```text
+BUY / LONG
+→ SELL LONG
+```
+
+### Short lifecycle
+
+```text
+SELL / SHORT
+→ BUY SHORT TO COVER
+```
+
+Include:
+
+- Entry
+- Exit
+- Direction
+- Quantity
+- Prices
+- Realized P/L
+- Status
+- Timestamps
+
+The displayed final P/L must come from persisted authoritative settlement data.
+
+---
+
+# 21. PERFORMANCE
+
+Performance analytics must use persisted authoritative results.
+
+Use:
+
+`positions.pnl`
+
+for closed-position realized performance.
+
+Do not recalculate historical P/L from current prices.
+
+Ensure:
+
+- total realized P/L
+- winning trades
+- losing trades
+- win rate
+- performance history
+- equity curve
+
+remain consistent.
+
+---
+
+# 22. TEST BOTH DIRECTIONS
+
+Create development/test scenarios for both Long and Short.
+
+## Test A — Losing Long
+
+```text
+Entry = 100
+Current authoritative bid = 95
+```
+
+Expected:
+
+```text
+Unrealized P/L < 0
+```
+
+Close at 95.
+
+Expected:
+
+```text
+Realized P/L < 0
+positions.pnl < 0
+Balance reflects loss
+Ledger reflects loss
+Admin reflects loss
+User dashboard reflects loss
+```
+
+## Test B — Losing Short
+
+```text
+Entry = 100
+Current authoritative ask = 105
+```
+
+Expected:
+
+```text
+Unrealized P/L < 0
+```
+
+Close.
+
+Expected:
+
+```text
+Realized P/L < 0
+positions.pnl < 0
+Balance reflects loss
+Ledger reflects loss
+Admin reflects loss
+User dashboard reflects loss
+```
+
+## Test C — Winning Long
+
+```text
+Entry = 100
+Bid = 105
+```
+
+Expected positive P/L.
+
+## Test D — Winning Short
+
+```text
+Entry = 100
+Ask = 95
+```
+
+Expected positive P/L.
+
+---
+
+# 23. DO NOT FORCE OUTCOMES
+
+Critical rule:
+
+Do NOT implement any mechanism where Admin can secretly choose:
+
+```text
+"make this user's trade lose"
+```
+
+or:
+
+```text
+"force a loss regardless of market price"
+```
+
+The system should instead produce a loss naturally when the authoritative market moves against the position.
+
+If a test requires a losing trade, use controlled development/test market data or a deterministic test fixture, clearly separated from production behavior.
+
+Production users must receive P/L determined by the defined market/pricing rules.
+
+---
+
+# 24. FINANCIAL TEST SUITE
+
+Add automated tests for:
+
+- Long profit
+- Long loss
+- Long break-even
+- Short profit
+- Short loss
+- Short break-even
+- bid valuation
+- ask valuation
+- stale price rejection
+- invalid market data
+- insufficient funds
+- reservation
+- release
+- settlement
+- duplicate settlement
+- concurrent close
+- Admin close
+- user close
+- cross-user authorization
+- ledger consistency
+- wallet consistency
+- portfolio consistency
+- `positions.pnl`
+- dashboard synchronization
+- Admin synchronization
+
+---
+
+# 25. FINAL VERIFICATION
+
+Run:
+
+- TypeScript
+- ESLint
+- frontend production build
+- API production build
+- API restart
+- health check
+- authenticated user trading test
+- authenticated Admin test
+- Long loss test
+- Short loss test
+- Long profit test
+- Short profit test
+- close settlement test
+- duplicate close test
+- concurrency test
+- dashboard synchronization test
+- Admin Customer Detail synchronization test
+- mobile browser test
+- browser runtime error test
+- `git diff --check`
+
+---
+
+# 26. FINAL ACCEPTANCE CRITERIA
+
+The implementation is successful only if:
+
+### BUY/LONG
+
+Market moves down:
+
+**Loss**
+
+Market moves up:
+
+**Profit**
+
+### SELL/SHORT
+
+Market moves up:
+
+**Loss**
+
+Market moves down:
+
+**Profit**
+
+### Closing
+
+Final P/L is persisted in:
+
+`positions.pnl`
+
+and reflected in:
+
+- Wallet
+- Portfolio
+- Ledger
+- Transactions
+- Performance
+- User Dashboard
+- Admin Customer Detail
+- Admin Trades/Positions
+
+### Ownership
+
+Only the affected user's account changes.
+
+### Admin
+
+Admin can monitor and, where authorized, close positions through the same settlement engine.
+
+### Reliability
+
+No duplicate settlement, double spending, or inconsistent balances.
+
+---
+
+# FINAL OBJECTIVE
+
+Make Nova Trade behave as one coherent market-based trading system:
+
+**Market Data**
+→ **Authoritative Price**
+→ **Order**
+→ **Position**
+→ **Bid/Ask Valuation**
+→ **Unrealized P/L**
+→ **Market Moves in Favor/Against Position**
+→ **Profit/Loss**
+→ **User/Admin Close**
+→ **Atomic Settlement**
+→ **Persisted `positions.pnl`**
+→ **Accounting Event**
+→ **Ledger**
+→ **Wallet**
+→ **Portfolio**
+→ **Balance**
+→ **User Dashboard**
+→ **Admin Customer Detail**
+
+Build and test the functionality rather than only reporting what is missing.
+
+Do not declare it complete until the actual authenticated Long/Short open → market movement → P/L → close → settlement → dashboard → Admin lifecycle has been exercised successfully.

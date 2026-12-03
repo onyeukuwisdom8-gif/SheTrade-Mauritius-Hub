@@ -1,0 +1,1047 @@
+Yes. This should be added as the **next continuation prompt**, specifically telling Replit to preserve everything already completed and work through the remaining blockers rather than rebuilding the balance system.
+
+# NOVA TRADE — CONTINUE BALANCE/LEDGER HARDENING + RESOLVE ALL REMAINING PRODUCTION BLOCKERS
+
+Continue directly from the current Nova Trade codebase and the latest balance/ledger hardening implementation.
+
+DO NOT rebuild or regress functionality that has already been implemented and verified.
+
+The latest implementation has already completed important balance and ledger work. Your job now is to:
+
+1. Preserve everything that is working.
+2. Resolve every remaining blocker.
+3. Complete Task #33.
+4. Complete the system-generated operational accounting engine.
+5. Reconcile production financial records safely.
+6. Complete authenticated end-to-end verification.
+7. Build the missing automated financial test suite.
+8. Finish the Admin Panel and all connected user functionality.
+9. Perform final production-readiness verification.
+
+---
+
+# 1. PRESERVE THE IMPLEMENTATION THAT IS ALREADY WORKING
+
+The following functionality has already been implemented and must remain intact:
+
+### Canonical portfolio/wallet selection
+
+Deterministic selection:
+
+1. Oldest `created_at`
+2. `id` as tie-breaker
+
+Do not replace this with arbitrary `maybeSingle()` reads.
+
+### Balance source
+
+The Trade Portal now obtains balances from the canonical dashboard response.
+
+Preserve this architecture.
+
+### Authoritative dashboard balance fields
+
+The dashboard response now provides:
+
+- Cash balance
+- Available balance
+- Trading balance
+- Total balance
+
+Preserve these fields and their authoritative backend source.
+
+### Order validation
+
+The system no longer incorrectly rejects valid trades because of stale `total_balance` when settled cash and available cash are sufficient.
+
+Preserve this fix.
+
+### Position reservation
+
+Available cash reservation when opening positions is already implemented.
+
+Preserve it.
+
+### Updated balance responses
+
+Market orders, limit orders, and position closing already return updated:
+
+- Cash
+- Available
+- Trading
+- Total
+
+balances.
+
+Preserve this.
+
+### Trade Portal synchronization
+
+Trade Portal immediately updates after:
+
+- Execution
+- Settlement
+
+Preserve this.
+
+### Admin balance adjustments
+
+Admin balance adjustments already atomically update:
+
+- Portfolio balances
+- Canonical wallet
+- Balance-adjustment history
+- Wallet transaction ledger
+- Notifications
+- Activity logs
+
+Preserve this.
+
+### Financial arithmetic
+
+Admin adjustment arithmetic has been changed to fixed eight-decimal integer arithmetic.
+
+Preserve this.
+
+### Existing trading architecture
+
+Preserve:
+
+- Server-authoritative pricing
+- Atomic settlement
+- Four-action trading model
+- Authoritative `positions.pnl`
+- Existing authentication
+- Existing RBAC
+- Existing MFA protection
+
+Do not regress any of these.
+
+---
+
+# 2. CURRENT BLOCKERS — MUST NOW BE RESOLVED
+
+The latest audit reports:
+
+### BLOCKER 1
+
+Production database is currently frozen, preventing completion of the read-only duplicate wallet/reference audit.
+
+### BLOCKER 2
+
+Production duplicate portfolios and wallets remain unresolved.
+
+### BLOCKER 3
+
+Non-zero conflicting duplicate balances cannot safely be merged without an explicit accounting decision.
+
+### BLOCKER 4
+
+Production uniqueness constraints cannot be applied until duplicates are reconciled.
+
+### BLOCKER 5
+
+Authenticated end-to-end trading, funding, withdrawal, and registration verification is incomplete.
+
+### BLOCKER 6
+
+Task #33 remains queued:
+
+**Centralized live unrealized P/L**
+
+### BLOCKER 7
+
+No complete unit/integration/settlement test suite exists yet.
+
+Treat all seven as active work items.
+
+---
+
+# 3. PRODUCTION DATABASE — SAFE AUDIT FIRST
+
+Do NOT attempt destructive changes while the production database is frozen.
+
+First determine exactly why it is frozen and what operations are permitted.
+
+Perform a strictly read-only audit wherever write access is unavailable.
+
+Determine:
+
+- Database connection status
+- Production environment
+- Database identity
+- Current schema version
+- Migration status
+- Read/write availability
+- Whether the freeze is Replit/environment related
+- Whether there is an approved maintenance mechanism
+
+Do NOT bypass a production freeze.
+
+Do NOT force destructive migrations.
+
+Do NOT delete records to make the audit pass.
+
+---
+
+# 4. DUPLICATE PORTFOLIO AUDIT
+
+Perform a read-only duplicate audit.
+
+Group portfolios by the correct canonical ownership key.
+
+Identify:
+
+- User
+- Portfolio IDs
+- Created dates
+- Wallet relationships
+- Balances
+- Open positions
+- Transaction references
+- Ledger references
+- Which record is currently selected as canonical
+
+Use the existing deterministic rule:
+
+**oldest `created_at`, then `id`**
+
+where that is the established canonical selection policy.
+
+Produce a reconciliation report.
+
+---
+
+# 5. DUPLICATE WALLET AUDIT
+
+Perform the same read-only audit for wallets.
+
+For every duplicated wallet identify:
+
+- Wallet ID
+- User/account
+- Created date
+- Currency
+- Balance
+- Transaction count
+- Related portfolio
+- Related ledger entries
+- Whether it has active dependencies
+
+Do not automatically merge non-zero wallets.
+
+---
+
+# 6. NON-ZERO BALANCE CONFLICTS
+
+For every duplicate with conflicting non-zero balances:
+
+DO NOT guess.
+
+DO NOT silently choose the larger balance.
+
+DO NOT silently choose the newest balance.
+
+DO NOT silently delete one balance.
+
+Instead:
+
+1. Identify the records.
+2. Trace their financial history.
+3. Determine whether they represent duplicate state or legitimate independent accounting records.
+4. Compare ledger history.
+5. Compare transactions.
+6. Compare open positions.
+7. Compare balance adjustments.
+8. Compare deposits/credits/debits.
+9. Produce an explicit reconciliation decision.
+
+If an accounting decision cannot be determined safely from existing records, flag it as requiring human approval rather than inventing the answer.
+
+---
+
+# 7. SAFE RECONCILIATION PLAN
+
+Once the correct canonical record is established:
+
+- Preserve legitimate financial history.
+- Repoint dependent records safely.
+- Preserve transaction references.
+- Preserve audit history.
+- Preserve positions.
+- Preserve ledger entries.
+- Recalculate authoritative balances where required.
+- Mark duplicate records appropriately.
+- Prevent future duplicates.
+
+Do not destroy legitimate historical information merely to simplify the schema.
+
+---
+
+# 8. UNIQUENESS CONSTRAINTS
+
+After duplicates are safely reconciled, add appropriate database constraints so the same problem cannot return.
+
+Examples where appropriate:
+
+- One canonical portfolio per account/user
+- One canonical wallet per account/currency
+- Unique operation settlement
+- Unique transaction reference
+- Unique accounting event
+
+Only add constraints after confirming they match the actual application data model.
+
+Run migrations safely.
+
+---
+
+# 9. SYSTEM-GENERATED OPERATIONAL ACCOUNTING ENGINE
+
+Complete the architecture requested previously.
+
+The normal balance lifecycle should be:
+
+**Platform Operation**
+
+↓
+
+**Operation Allocation**
+
+↓
+
+**Operational Activity**
+
+↓
+
+**Operation Result**
+
+↓
+
+**Accounting Event**
+
+↓
+
+**Ledger**
+
+↓
+
+**Account Balance**
+
+↓
+
+**Available Balance**
+
+↓
+
+**Trading Buying Power**
+
+Do not treat every system-generated credit as an `Admin Added` transaction.
+
+Use appropriate accounting event types such as:
+
+- `CAPITAL_ALLOCATION`
+- `OPERATION_ALLOCATION`
+- `OPERATION_RETURN`
+- `OPERATION_LOSS`
+- `TRADE_RESERVATION`
+- `TRADE_RELEASE`
+- `TRADE_PROFIT`
+- `TRADE_LOSS`
+- `WITHDRAWAL`
+- `REFUND`
+- `REVERSAL`
+- `ADJUSTMENT`
+
+Manual administrative corrections must remain distinguishable from normal system-generated operational events.
+
+---
+
+# 10. OPERATIONAL RETURN ENGINE
+
+Complete the operation lifecycle.
+
+Operations should support appropriate states such as:
+
+- PENDING
+- ACTIVE
+- COMPLETED
+- SETTLED
+- CANCELLED
+- FAILED
+
+When a simulated operation settles:
+
+1. Validate operation.
+2. Validate account.
+3. Validate settlement eligibility.
+4. Generate the appropriate accounting event.
+5. Create ledger entry.
+6. Update balance atomically.
+7. Update available cash where applicable.
+8. Update equity.
+9. Mark operation settled.
+10. Update user dashboard.
+11. Update transaction history.
+12. Update Admin Panel.
+13. Record audit event.
+
+Prevent duplicate settlement.
+
+---
+
+# 11. ADMIN OPERATION CONTROLS
+
+Build a professional Admin Operations interface.
+
+Admin should be able to manage legitimate simulated operations:
+
+- Create
+- View
+- Activate
+- Complete
+- Settle
+- Cancel where allowed
+- Search
+- Filter
+- Review results
+
+Admin should not directly mutate a user's financial balance as the normal operating mechanism.
+
+Instead:
+
+**Admin operation action → Operation Service → Accounting Engine → Ledger → Account**
+
+Keep manual `ADJUSTMENT` available for exceptional corrections.
+
+---
+
+# 12. COMPLETE TASK #33 — CENTRALIZED LIVE UNREALIZED P/L
+
+Implement Task #33 now.
+
+Create one authoritative backend calculation/service for live unrealized P/L.
+
+Every relevant page must consume the same value:
+
+- Dashboard
+- Overview
+- Portfolio
+- Positions
+- Trading Portal
+- Performance
+- Admin account view
+
+Do not allow each page to independently calculate live unrealized P/L.
+
+The centralized service must use:
+
+- Current server-authoritative market price
+- Position side
+- Position quantity
+- Entry price
+- Current price
+- Appropriate contract/notional rules
+- Existing instrument configuration
+
+Ensure:
+
+**Long P/L**
+
+and
+
+**Short P/L**
+
+are calculated correctly.
+
+The browser may display the returned value, but it must not become the financial source of truth.
+
+---
+
+# 13. REALIZED VS UNREALIZED P/L
+
+Maintain strict separation.
+
+### Realized P/L
+
+Comes from settled closed positions.
+
+Authoritative source:
+
+`positions.pnl`
+
+### Unrealized P/L
+
+Comes from currently open positions and current authoritative pricing.
+
+Do not mix them.
+
+Performance analytics must continue using settled authoritative P/L.
+
+---
+
+# 14. AUTHENTICATED END-TO-END TRADING TEST
+
+Complete actual authenticated testing using a dedicated test/development account.
+
+Test:
+
+1. Login
+2. Account loading
+3. Balance loading
+4. Trading Portal
+5. BUY/LONG
+6. SELL/SHORT
+7. SELL LONG
+8. BUY SHORT TO COVER
+9. Balance reservation
+10. Position creation
+11. Position closing
+12. Settlement
+13. P/L
+14. Dashboard synchronization
+15. Portfolio synchronization
+16. Transaction synchronization
+17. Admin synchronization
+
+Do not perform destructive testing against real production financial records.
+
+---
+
+# 15. AUTHENTICATED FUNDING TEST
+
+Test the complete operational funding lifecycle.
+
+Example:
+
+Initial:
+
+`$10,000`
+
+System operation allocates:
+
+`$5,000`
+
+Verify:
+
+`$15,000`
+
+Then verify:
+
+- Ledger
+- Accounting event
+- Available cash
+- Buying power
+- Dashboard
+- Transactions
+- Admin view
+
+The user must be able to use the legitimately allocated simulated capital for valid simulated trading.
+
+---
+
+# 16. AUTHENTICATED WITHDRAWAL TEST
+
+If withdrawal functionality exists:
+
+Test:
+
+1. Request
+2. Validation
+3. Authorization
+4. Balance availability
+5. Ledger
+6. Status
+7. Balance update
+8. User dashboard
+9. Admin view
+
+If withdrawals are simulated, label/structure them appropriately rather than representing them as completed external bank transfers.
+
+---
+
+# 17. REGISTRATION TEST
+
+Test:
+
+**Registration**
+
+→ `/registration/pending`
+
+→ Authentication
+
+→ JIT provisioning
+
+→ `profiles`
+
+→ Account creation
+
+→ Portfolio/wallet creation
+
+→ User dashboard
+
+→ Admin Users
+
+Verify that a newly registered user appears correctly in the Admin Panel.
+
+Do not reintroduce obsolete:
+
+`handle_new_user`
+
+or:
+
+`user_profiles`
+
+architecture.
+
+---
+
+# 18. BUILD THE FINANCIAL TEST SUITE
+
+Create the missing unit/integration/settlement test suite.
+
+At minimum include:
+
+### Account Tests
+
+- Balance retrieval
+- Available cash
+- Reserved funds
+- Equity
+- Buying power
+
+### Ledger Tests
+
+- Capital allocation
+- Operation return
+- Operation loss
+- Trade reservation
+- Trade release
+- Settlement
+- Adjustment
+
+### Trading Tests
+
+- Long open
+- Short open
+- Long close
+- Short cover
+- Insufficient funds
+- Valid funded account
+- P/L
+- Balance updates
+
+### Settlement Tests
+
+- Atomic close
+- Duplicate close
+- Duplicate settlement
+- Rollback
+- Concurrent settlement
+
+### Admin Tests
+
+- Authorized adjustment
+- Unauthorized adjustment
+- Audit record
+- Before/after balance
+- Operation management
+
+### Security Tests
+
+- Authentication
+- RBAC
+- MFA
+- Cross-user access
+
+---
+
+# 19. CONCURRENCY TESTS
+
+Explicitly test:
+
+- Double-click trade
+- Duplicate API request
+- Concurrent trade
+- Concurrent Admin operation
+- Concurrent operation settlement
+- Multiple browser tabs
+
+Confirm that available funds cannot be spent twice.
+
+---
+
+# 20. ACCOUNTING RECONCILIATION TESTS
+
+For test accounts verify:
+
+**Opening balance**
+
+`+ credits`
+
+`- debits`
+
+`+/- settled P/L`
+
+`+/- applicable accounting movements`
+
+equals the authoritative account balance according to the exact accounting model.
+
+Verify ledger and account state remain synchronized.
+
+---
+
+# 21. ADMIN PANEL — FINAL PROFESSIONAL PASS
+
+Finish the Admin Panel into a polished operational interface.
+
+Navigation:
+
+- Dashboard
+- Users
+- Accounts
+- Operations
+- Positions
+- Trades
+- Transactions
+- Funding/Capital
+- Audit Logs
+- Security
+- System Settings
+
+Every page must be functional.
+
+Use:
+
+- Search
+- Filters
+- Pagination
+- Sort
+- Detail views
+- Confirmation dialogs
+- Success feedback
+- Error feedback
+- Loading states
+- Empty states
+
+Financial operations should clearly show:
+
+**Before → Action → After**
+
+---
+
+# 22. ADMIN USER DETAIL
+
+For every account show:
+
+### Account
+
+- Balance
+- Available cash
+- Reserved funds
+- Equity
+- Buying power
+
+### Operations
+
+- Active
+- Completed
+- Settled
+- Returns/losses
+
+### Trading
+
+- Open positions
+- Closed positions
+- P/L
+- Trade history
+
+### Financial Activity
+
+- Ledger
+- Transactions
+- Adjustments
+
+### Audit
+
+- Administrative activity
+- Security events
+
+---
+
+# 23. USER DASHBOARD FINAL PASS
+
+The user dashboard must show the same authoritative values as Admin.
+
+Display:
+
+- Available Balance
+- Available Cash
+- Reserved Funds
+- Trading Balance
+- Total Balance
+- Equity
+- Buying Power
+- Realized P/L
+- Unrealized P/L
+
+Then:
+
+- Operations
+- Open positions
+- Recent trades
+- Recent transactions
+
+No stale or independently calculated values.
+
+---
+
+# 24. BALANCE SYNCHRONIZATION
+
+After every financial event:
+
+- Capital allocation
+- Operation return
+- Operation loss
+- Trade open
+- Trade close
+- Settlement
+- Withdrawal
+- Adjustment
+
+update all relevant views.
+
+Use the existing account-update event mechanism where appropriate.
+
+---
+
+# 25. RUNTIME ERROR AUDIT
+
+Run the full application and inspect:
+
+- Browser console
+- API logs
+- Server logs
+- Network requests
+- Database logs
+
+Fix all genuine errors.
+
+Do not merely suppress them.
+
+Pay special attention to:
+
+- Balance loading
+- Trade execution
+- Position closing
+- Dashboard refresh
+- Admin funding
+- Operation settlement
+- Transaction history
+- Authentication
+- Registration
+
+---
+
+# 26. PRODUCTION CLERK CONFIGURATION
+
+The latest verification indicates:
+
+- Workspace preview may display Clerk development-key warning because of Replit-managed configuration.
+- Published domain reports a Production Clerk environment.
+
+Preserve this finding.
+
+Do not waste implementation time replacing a correctly functioning Replit-managed preview configuration.
+
+However, verify that the published environment continues to use production Clerk configuration.
+
+---
+
+# 27. DATABASE SAFETY
+
+Never:
+
+- Drop production tables
+- Delete financial history
+- Delete users
+- Delete wallets
+- Delete portfolios
+- Delete transactions
+
+without a verified reconciliation plan and explicit authorization.
+
+If production remains frozen, finish everything that can safely be completed in development/staging and clearly identify the exact production action still required.
+
+---
+
+# 28. PRODUCTION READINESS
+
+After completing the implementation, run:
+
+- API TypeScript
+- Frontend TypeScript
+- ESLint
+- Unit tests
+- Integration tests
+- Settlement tests
+- Financial accounting tests
+- Authentication tests
+- Authorization tests
+- Production builds
+- Database validation
+- Migration validation
+- `git diff --check`
+- API health
+- Readiness
+- Authenticated smoke tests
+
+---
+
+# 29. FINAL VERIFICATION MATRIX
+
+Provide a final table:
+
+| Area | Status | Evidence |
+|---|---|---|
+| Canonical portfolio | PASS/FAIL | |
+| Canonical wallet | PASS/FAIL | |
+| Balance consistency | PASS/FAIL | |
+| Available cash | PASS/FAIL | |
+| Trading balance | PASS/FAIL | |
+| Funding | PASS/FAIL | |
+| Operational returns | PASS/FAIL | |
+| Ledger | PASS/FAIL | |
+| Trade execution | PASS/FAIL | |
+| Position settlement | PASS/FAIL | |
+| Realized P/L | PASS/FAIL | |
+| Unrealized P/L | PASS/FAIL | |
+| Task #33 | PASS/FAIL | |
+| Admin Panel | PASS/FAIL | |
+| Admin synchronization | PASS/FAIL | |
+| Registration | PASS/FAIL | |
+| Authentication | PASS/FAIL | |
+| MFA/RBAC | PASS/FAIL | |
+| Duplicate reconciliation | PASS/FAIL | |
+| Database constraints | PASS/FAIL | |
+| Unit tests | PASS/FAIL | |
+| Integration tests | PASS/FAIL | |
+| Production build | PASS/FAIL | |
+| Runtime errors | PASS/FAIL | |
+
+---
+
+# 30. FINAL BLOCKER REPORT
+
+At completion, clearly separate:
+
+### RESOLVED
+
+Everything successfully fixed and verified.
+
+### BLOCKED BY ENVIRONMENT
+
+For example:
+
+- Production database freeze
+- Replit infrastructure restriction
+
+### REQUIRES ACCOUNTING DECISION
+
+For example:
+
+- Conflicting non-zero duplicate balances where historical evidence cannot determine the canonical financial state.
+
+### REMAINING ENGINEERING WORK
+
+Any code or tests still incomplete.
+
+Do not call something resolved merely because the code was written.
+
+It must be tested.
+
+---
+
+# ABSOLUTE RULES
+
+1. Preserve all already-working balance hardening.
+2. Do not revert deterministic canonical portfolio/wallet selection.
+3. Do not reintroduce arbitrary `maybeSingle()` financial reads.
+4. Do not hard-code balances.
+5. Do not fabricate deposits.
+6. Do not fabricate investment returns.
+7. Do not represent simulated operations as real external financial activity.
+8. Use system-generated accounting events for operational credits/returns.
+9. Keep manual Admin corrections as auditable adjustments.
+10. Every balance-changing event must have a ledger record.
+11. Every settlement must be atomic.
+12. Every operation settlement must be idempotent.
+13. Do not allow duplicate spending of available funds.
+14. Preserve server-authoritative pricing.
+15. Preserve the four-action trading model.
+16. Preserve authoritative `positions.pnl`.
+17. Complete Task #33.
+18. Do not calculate authoritative unrealized P/L independently on each page.
+19. Do not blindly merge or delete duplicate production financial records.
+20. Do not guess how conflicting non-zero balances should be reconciled.
+21. Do not bypass production database freezes.
+22. Preserve authentication, RBAC, and MFA.
+23. Do not expose secrets.
+24. Fix root causes rather than hiding errors.
+25. Test authenticated workflows.
+26. Build the missing financial unit/integration/settlement test suite.
+27. Do not declare production-ready while critical blockers remain.
+
+---
+
+# FINAL OBJECTIVE
+
+Finish Nova Trade as a coherent, professional simulated trading and operational accounting platform.
+
+The final architecture should be:
+
+**System Operation**
+
+→ **Capital Allocation**
+
+→ **Operational Activity**
+
+→ **Operation Result**
+
+→ **Accounting Event**
+
+→ **Immutable Ledger**
+
+→ **Authoritative Account State**
+
+→ **Available Cash**
+
+→ **Trading Buying Power**
+
+→ **Trade**
+
+→ **Reserved Funds**
+
+→ **Position**
+
+→ **Settlement**
+
+→ **Realized P/L**
+
+→ **Updated Balance**
+
+→ **Dashboard / Portfolio / Performance / Transactions / Admin**
+
+All components must reflect the same authoritative financial state.
+
+Do not stop after reporting the blockers.
+
+Resolve everything that can safely be resolved in code and development/staging.
+
+For production-only blockers, provide the exact remaining action and evidence.
+
+Only report:
+
+**READY FOR PRODUCTION**
+
+when the complete system has actually passed the required verification and no critical blocker remains.

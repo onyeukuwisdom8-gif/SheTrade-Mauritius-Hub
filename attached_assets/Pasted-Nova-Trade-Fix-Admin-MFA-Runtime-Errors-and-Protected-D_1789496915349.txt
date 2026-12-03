@@ -1,0 +1,799 @@
+Nova Trade — Fix Admin MFA Runtime Errors and Protected Data Loading
+
+There is a live Admin-panel runtime problem visible in the current browser.
+
+The Admin page displays:
+
+- "Administrator verification was not completed. Sign out, then sign in again and complete MFA before returning to the admin panel."
+- "Could not load customers."
+- "Could not load deposit requests."
+- "Could not load withdrawal requests."
+- "Could not load notifications."
+- "Administrator MFA required"
+
+The existing Admin MFA/RBAC security gate is intentional and MUST NOT be weakened.
+
+The problem is that the Admin frontend appears to attempt protected Admin/financial data requests while the current Admin session has not completed the required MFA verification, causing multiple protected requests to fail and producing noisy/generic runtime errors.
+
+Fix the runtime flow properly.
+
+---
+
+1. INSPECT BEFORE MODIFYING
+
+Inspect the complete authentication and Admin loading flow.
+
+Trace:
+
+- Clerk authentication
+- current user/session detection
+- internal customer/account lookup
+- Admin role detection
+- Admin MFA enrollment state
+- Admin MFA verification state
+- server-side MFA/RBAC gate
+- Admin layout
+- Admin dashboard
+- Customers loading
+- Deposit Requests loading
+- Withdrawal Requests loading
+- Notifications loading
+- account-events/SSE
+- API/RPC error handling
+- frontend query hooks
+- route guards
+- Admin navigation
+
+Identify exactly why protected Admin queries are executing before the Admin session is MFA-verified.
+
+Do not guess.
+
+Use actual code paths and runtime/network errors.
+
+---
+
+2. PRESERVE THE SECURITY GATE
+
+DO NOT:
+
+- remove Admin MFA
+- make MFA optional for Admin
+- bypass server authorization
+- change 403 responses to 200
+- expose financial data before MFA
+- trust a client-side "isAdmin" flag
+- allow the browser to declare itself MFA verified
+
+The server-side Admin MFA/RBAC protection must remain authoritative.
+
+The fix must be in the authentication/loading state machine and error handling.
+
+---
+
+3. CREATE A CLEAR ADMIN AUTHENTICATION STATE
+
+The Admin application should distinguish at least:
+
+1. "LOADING_AUTH"
+2. "UNAUTHENTICATED"
+3. "AUTHENTICATED_NON_ADMIN"
+4. "ADMIN_MFA_REQUIRED"
+5. "ADMIN_MFA_VERIFIED"
+6. "AUTH_ERROR"
+
+Do not start protected Admin data queries until the application knows that the current session is authorized for Admin protected operations.
+
+The frontend must NOT treat:
+
+"ADMIN + MFA required"
+
+as if it were:
+
+"ADMIN + fully authorized".
+
+---
+
+4. STOP PREMATURE PROTECTED REQUESTS
+
+Customers, deposits, withdrawals, notifications, financial data, operations, portfolios, wallets, reports, and other sensitive Admin resources must not automatically request data while the Admin MFA gate is unresolved.
+
+For example, do NOT execute:
+
+- get customers
+- get deposit requests
+- get withdrawal requests
+- get notifications
+- get portfolios
+- get financial records
+
+while the application knows:
+
+"ADMIN_MFA_REQUIRED"
+
+Instead:
+
+- stop/suspend those queries
+- show the MFA-required screen
+- provide the existing secure sign-out/re-authentication action
+
+Once the session becomes:
+
+"ADMIN_MFA_VERIFIED"
+
+the protected queries may execute normally.
+
+---
+
+5. FIX THE ERROR CASCADE
+
+The screenshot currently shows multiple errors because several independent protected queries appear to fail simultaneously.
+
+Do not display a separate generic toast for every expected 401/403 caused by the MFA gate.
+
+When the server returns the known Admin MFA authorization response:
+
+"Administrator MFA enrollment is required..."
+
+or the equivalent existing MFA-required response:
+
+- centralize detection
+- transition Admin UI into "ADMIN_MFA_REQUIRED"
+- suppress duplicate downstream error notifications
+- stop dependent queries
+- show one clear Admin MFA-required state
+
+Expected UI:
+
+Administrator MFA required
+
+Your administrator account must complete MFA verification before sensitive Admin controls and data can be accessed.
+
+[Sign out and sign in with MFA]
+
+Do not show:
+
+- Could not load customers
+- Could not load deposits
+- Could not load withdrawals
+- Could not load notifications
+
+as separate misleading failures when the actual cause is the same authorization gate.
+
+---
+
+6. DO NOT MASK REAL ERRORS
+
+Only suppress errors when they are demonstrably caused by the known Admin MFA gate.
+
+If:
+
+- database connection fails
+- API returns 500
+- RPC throws an unexpected error
+- network request fails
+- malformed response occurs
+- authorization fails for another reason
+
+continue displaying a real error.
+
+Do not turn every API error into an MFA message.
+
+---
+
+7. ADMIN ROUTE GUARD
+
+Inspect the Admin route guard.
+
+The correct flow should be approximately:
+
+User loads Admin route
+↓
+Check Clerk authentication
+↓
+Check internal account
+↓
+Check Admin role
+↓
+Check Admin MFA authorization
+↓
+┌───────────────┐
+│               │
+MFA required     MFA verified
+│               │
+↓               ↓
+MFA screen       Load Admin data
+│               │
+↓               ↓
+No protected     Customers/
+queries          Deposits/
+Withdrawals/
+Notifications/
+etc.
+
+Do not render the full protected Admin data application before the MFA gate is resolved.
+
+---
+
+8. HANDLE SESSION TRANSITIONS CORRECTLY
+
+When the Admin completes MFA:
+
+- refresh/revalidate the authenticated session
+- re-check server-side Admin authorization
+- transition from "ADMIN_MFA_REQUIRED" to "ADMIN_MFA_VERIFIED"
+- invalidate/retry protected Admin queries
+- load customers
+- load deposits
+- load withdrawals
+- load notifications
+- load other protected Admin resources
+
+Do not require the user to manually refresh the browser if the existing Clerk flow can safely update the session.
+
+If the existing architecture requires sign-out/sign-in after MFA enrollment, preserve that requirement rather than inventing an unsafe shortcut.
+
+The important requirement is that once the server confirms the Admin session is authorized, the Admin panel should load normally.
+
+---
+
+9. MFA ENROLLMENT VS MFA VERIFICATION
+
+Carefully distinguish:
+
+MFA not enrolled
+
+The Admin account has no confirmed MFA enrollment.
+
+Expected state:
+
+"ADMIN_MFA_REQUIRED"
+
+The user must enroll/complete the required MFA process.
+
+MFA enrolled but current session not verified
+
+Expected state:
+
+"ADMIN_MFA_REQUIRED"
+
+The user must complete the required authentication/MFA challenge or re-authentication.
+
+MFA verified
+
+Expected state:
+
+"ADMIN_MFA_VERIFIED"
+
+Protected Admin data may load.
+
+Do not confuse these states.
+
+---
+
+10. SERVER-SIDE VERIFICATION
+
+Verify the server-side Admin authorization helper.
+
+Every sensitive Admin endpoint must continue checking:
+
+- authenticated Clerk identity
+- internal account
+- Admin role
+- required MFA state/session
+
+Do not move this security check entirely to the browser.
+
+The browser is only responsible for displaying the appropriate state.
+
+---
+
+11. CUSTOMERS ENDPOINT
+
+Specifically inspect the Customers request shown failing in the screenshot.
+
+Determine:
+
+- exact endpoint/RPC
+- exact HTTP status
+- exact response body
+- whether the failure is expected MFA gating
+- whether the frontend starts the request too early
+
+If MFA-required:
+
+- do not show "Could not load customers"
+- transition to centralized MFA-required state
+
+If unexpected:
+
+- fix the actual error.
+
+After MFA verification:
+
+- Customers must load normally.
+
+---
+
+12. DEPOSIT REQUESTS
+
+Inspect the Deposit Requests loading path.
+
+Same rules:
+
+Before Admin MFA verification:
+
+- no protected request
+- no generic error cascade
+
+After MFA verification:
+
+- load normally
+- display actual deposit data
+- preserve existing Admin authorization
+
+Do not weaken financial authorization.
+
+---
+
+13. WITHDRAWAL REQUESTS
+
+Inspect Withdrawal Requests.
+
+Same requirements.
+
+Before MFA verification:
+
+- query disabled
+- no misleading generic error
+
+After MFA verification:
+
+- normal protected request
+- normal Admin data
+
+---
+
+14. NOTIFICATIONS
+
+Inspect Notifications.
+
+Determine whether Admin notifications are currently requested before MFA verification.
+
+If so:
+
+- gate the query
+- prevent the error cascade
+- load after MFA verification
+
+Do not accidentally disable notifications for normal ACTIVE users.
+
+---
+
+15. ADMIN DASHBOARD INITIALIZATION
+
+The Admin dashboard should have one authoritative initialization state.
+
+Avoid several independent components all deciding:
+
+"Admin is authenticated, therefore fetch data."
+
+Instead use the central Admin authorization state.
+
+Conceptually:
+
+authLoading
+    ↓
+authenticated?
+    ↓
+admin?
+    ↓
+mfaVerified?
+    ↓
+YES → enable protected Admin queries
+NO  → show MFA-required state
+
+Use the existing architecture where possible rather than introducing unnecessary global state.
+
+---
+
+16. SSE / ACCOUNT EVENTS
+
+The existing account-events SSE stream was recently introduced to replace temporary five-second polling.
+
+Preserve that architecture.
+
+Verify that SSE:
+
+- requires authentication
+- does not leak sensitive events
+- does not create duplicate connections
+- reconnects appropriately
+- does not trigger protected Admin queries before MFA authorization
+- correctly causes Admin data refresh after authorization state changes where applicable
+
+Do not reintroduce five-second polling.
+
+---
+
+17. ADMIN NAVIGATION
+
+The screenshot shows the full Admin navigation even though the sensitive Admin session is not MFA verified.
+
+Determine whether the current design is intentional.
+
+Preferred behavior:
+
+The user may see the Admin area shell/navigation, but sensitive content must remain inaccessible until MFA verification.
+
+Do not expose:
+
+- customer financial information
+- deposit information
+- withdrawal information
+- wallet information
+- portfolio information
+- reports containing sensitive data
+- operations
+- financial controls
+
+before MFA verification.
+
+If the existing security model requires hiding the entire Admin panel until MFA, implement that consistently.
+
+---
+
+18. BUTTON BEHAVIOR
+
+The existing:
+
+"Sign out and sign in with MFA"
+
+button should:
+
+1. safely terminate the current session
+2. direct the Admin through the expected authentication flow
+3. allow MFA completion
+4. return to the Admin area
+5. re-evaluate authorization
+6. load protected Admin data only after successful verification
+
+Do not create a fake local "MFA verified" flag.
+
+Do not store an insecure browser-only bypass.
+
+---
+
+19. ERROR MESSAGES
+
+Improve the error taxonomy.
+
+Expected authorization states should be represented separately from genuine application failures.
+
+For example:
+
+401
+
+Unauthenticated.
+
+403 — ADMIN_MFA_REQUIRED
+
+Authenticated Admin but MFA requirement not satisfied.
+
+403 — ACCOUNT_UNDER_REVIEW
+
+Customer has not been authorized.
+
+403 — INSUFFICIENT_ROLE
+
+Authenticated user lacks required role.
+
+409
+
+Valid request conflicts with current state, such as:
+
+"Customer is already active"
+
+Do not convert these into generic:
+
+"Could not load data"
+
+when the frontend can identify the specific authorization state.
+
+---
+
+20. RUNTIME LOGGING
+
+Add safe diagnostic logging where useful.
+
+Log:
+
+- route/resource
+- authorization state
+- HTTP status
+- request correlation ID if available
+
+Never log:
+
+- Clerk tokens
+- session secrets
+- MFA secrets
+- passwords
+- API keys
+- financial credentials
+
+The goal is to make future runtime failures diagnosable without exposing sensitive information.
+
+---
+
+21. AUTOMATED REGRESSION TESTS
+
+Add tests for the Admin MFA loading state.
+
+At minimum:
+
+Test 1
+
+Authenticated non-MFA Admin requests protected data.
+
+Expected:
+
+"403 ADMIN_MFA_REQUIRED"
+
+Frontend:
+
+- shows MFA-required state
+- does not show multiple generic data-loading errors
+
+Test 2
+
+Admin MFA verified.
+
+Expected:
+
+- Customers request succeeds
+- Deposits request succeeds
+- Withdrawals request succeeds
+- Notifications request succeeds
+
+Test 3
+
+Unauthenticated.
+
+Expected:
+
+"401"
+
+Test 4
+
+Non-Admin.
+
+Expected:
+
+appropriate authorization rejection.
+
+Test 5
+
+Unexpected server error.
+
+Expected:
+
+real error is displayed and NOT mistaken for MFA.
+
+Test 6
+
+MFA state changes from required → verified.
+
+Expected:
+
+protected queries become enabled and load successfully.
+
+---
+
+22. BROWSER REGRESSION TEST
+
+After fixing the implementation, run a fresh browser test.
+
+Test:
+
+1. Open Nova Trade.
+2. Authenticate as Admin.
+3. Enter Admin Panel.
+4. Observe MFA-required state if MFA is not verified.
+5. Confirm there is ONE clear MFA message.
+6. Confirm no customer/deposit/withdrawal/notification error cascade.
+7. Complete the required MFA flow.
+8. Re-enter/return to Admin.
+9. Confirm Customers loads.
+10. Confirm Deposit Requests loads.
+11. Confirm Withdrawal Requests loads.
+12. Confirm Notifications loads.
+13. Confirm Admin Customer Detail works.
+14. Confirm no console errors.
+15. Confirm no repeated failed API requests.
+16. Confirm no unauthorized financial data was exposed before MFA.
+
+If live Clerk MFA cannot be completed by the environment, report the post-fix pre-MFA behavior and leave the actual MFA completion as "MANUAL REQUIRED".
+
+Do not fabricate the result.
+
+---
+
+23. CHECK NETWORK REQUESTS
+
+Use browser/network diagnostics where available.
+
+Before MFA:
+
+Expected:
+
+- authentication/session checks
+- authorization check
+
+NOT expected:
+
+- repeated protected Customers requests
+- repeated Deposits requests
+- repeated Withdrawals requests
+- repeated Notifications requests
+
+After MFA:
+
+Expected:
+
+- protected requests succeed
+
+Verify there is no request loop.
+
+---
+
+24. CHECK FOR INFINITE RETRIES
+
+Ensure React Query/fetch hooks or equivalent do not continuously retry expected 401/403 MFA responses.
+
+Expected MFA authorization failure should have:
+
+- no infinite retry
+- no five-second polling
+- no toast storm
+- no request storm
+
+After MFA succeeds, queries may be explicitly invalidated/refetched.
+
+---
+
+25. PRODUCTION SAFETY
+
+Do not alter production financial records.
+
+Do not disable MFA.
+
+Do not loosen Admin RBAC.
+
+Do not change customer authorization semantics.
+
+Do not bypass database restrictions.
+
+Do not use development credentials in production.
+
+Do not expose secret values.
+
+---
+
+26. RUN FULL VALIDATION AFTER THE FIX
+
+Run:
+
+- workspace typecheck
+- API typecheck
+- frontend typecheck
+- API production build
+- frontend production build
+- lint if configured
+- automated tests
+- authorization tests
+- Admin MFA tests
+- git diff --check
+- API restart
+- web restart
+- "/api/health"
+- "/api/healthz"
+- fresh browser smoke test
+- browser console inspection
+- network request inspection
+
+Fix any regression caused by the changes.
+
+---
+
+27. FINAL REPORT
+
+Return:
+
+Root cause
+
+Explain exactly why the screenshot errors occurred.
+
+Changes made
+
+List every code/configuration change.
+
+Security verification
+
+Confirm that Admin MFA/RBAC was NOT weakened.
+
+Runtime verification
+
+Confirm:
+
+- Customers
+- Deposit Requests
+- Withdrawal Requests
+- Notifications
+
+no longer produce misleading MFA-related error cascades.
+
+Test results
+
+Test| Result
+Typecheck| 
+Frontend build| 
+API build| 
+Lint| 
+Tests| 
+Admin MFA gate| 
+Protected query gating| 
+Customers| 
+Deposits| 
+Withdrawals| 
+Notifications| 
+SSE| 
+Browser console| 
+Network request loop| 
+Health| 
+Readiness| 
+
+Remaining manual action
+
+If live Clerk MFA is still required, state exactly:
+
+"MANUAL REQUIRED — complete Admin Clerk MFA verification, then re-open Admin Panel and verify protected resources load."
+
+Do not claim that manual MFA passed unless it was actually completed.
+
+---
+
+SUCCESS CONDITION
+
+The screenshot's runtime behavior must be corrected.
+
+When an Admin has not completed MFA:
+
+GOOD:
+
+"Administrator MFA required"
+
+with one clear explanation and secure sign-out/re-authentication action.
+
+BAD:
+
+- Could not load customers
+- Could not load deposits
+- Could not load withdrawals
+- Could not load notifications
+- repeated 403 requests
+- repeated toast errors
+- infinite retries
+
+After Admin MFA is successfully verified:
+
+- Admin panel loads normally
+- Customers load
+- Deposit Requests load
+- Withdrawal Requests load
+- Notifications load
+- Customer Detail loads
+- sensitive financial data remains protected
+- no console/runtime errors
+- no request loops
+
+Keep the server-side MFA gate fully enforced.

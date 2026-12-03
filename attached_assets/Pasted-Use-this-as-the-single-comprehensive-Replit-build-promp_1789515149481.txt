@@ -1,0 +1,1122 @@
+Use this as the **single comprehensive Replit build prompt**. It tells Replit to finish the remaining work rather than merely report the blockers.
+
+# NOVA TRADE — COMPLETE FINAL RELEASE BUILD
+
+Continue building the existing Nova Trade application from its current secure state.
+
+Do NOT start over.
+Do NOT replace the existing architecture.
+Do NOT remove security controls to make tests pass.
+Do NOT create fake production verification.
+
+The goal is to **complete all remaining release blockers and leave the platform fully integrated and reflected across the entire system**.
+
+---
+
+# CURRENT VERIFIED STATE
+
+The application currently has:
+
+- Public landing page
+- Public marketing pages
+- Login
+- Sign Up
+- Global synthetic market data
+- Clerk authentication
+- Admin RBAC
+- SUPER_ADMIN role
+- Recent verified MFA requirement
+- Server-authoritative Admin MFA preflight
+- Protected Dashboard
+- Protected financial APIs
+- Protected trading APIs
+- Protected Admin RPCs
+- Protected financial tables
+- UNDER_REVIEW customer state
+- Admin customer discovery
+- Admin customer detail
+- Admin authorization workflow
+- Atomic wallet provisioning
+- Atomic portfolio provisioning
+- Account-events SSE
+- Server-authoritative trading
+- LONG trading
+- SHORT trading
+- market-based unrealized P/L
+- persisted realized P/L
+- atomic settlement
+- Admin position close
+- accounting events
+- wallet transactions
+- audit records
+- notifications
+- simulated operations
+- cross-user security architecture
+
+Recent validation:
+
+- Release smoke: 22/22 passed
+- Automated tests: 5/5 passed
+- API typecheck: passed
+- Frontend typecheck: passed
+- API build: passed
+- Frontend build: passed
+- Public landing: passed
+- Public market stream: passed
+- Unauthenticated protection: passed
+- Admin MFA preflight: passed
+
+Remaining blockers:
+
+1. Production database is frozen.
+2. Real Clerk Admin login/MFA has not been completed.
+3. Real customer signup/email verification has not been completed.
+4. UNDER_REVIEW → ACTIVE browser lifecycle has not been completed.
+5. LONG/SHORT authenticated trading has not been completed.
+6. Real profit/loss settlement has not been completed.
+7. Admin close browser test has not been completed.
+8. Two-user isolation has not been completed.
+9. Concurrency testing remains incomplete.
+10. Production deployment has not been validated.
+
+---
+
+# PHASE 1 — FULL REPOSITORY AUDIT
+
+Before changing anything, inspect:
+
+- authentication
+- Clerk configuration
+- middleware
+- Admin authorization
+- MFA implementation
+- `/api/nova/admin-preflight`
+- AdminPanel
+- customer lifecycle
+- customer authorization
+- wallet provisioning
+- portfolio provisioning
+- trading
+- order execution
+- positions
+- unrealized P/L
+- realized P/L
+- settlement
+- Admin close
+- accounting
+- wallet transactions
+- notifications
+- audit
+- simulated operations
+- SSE
+- database schema
+- migrations
+- production configuration
+- deployment configuration
+- secrets references
+- test configuration
+
+Identify every remaining incomplete implementation.
+
+Do not assume something is complete merely because a smoke test passes.
+
+---
+
+# PHASE 2 — PRODUCTION DATABASE BLOCKER
+
+The current production environment reports:
+
+`The production database is frozen.`
+
+and deployment previously reported database endpoint failures.
+
+Resolve this through the correct Replit production workflow.
+
+DO NOT:
+
+- bypass the database
+- use development DB as production
+- disable database checks
+- delete production records
+- merge financial records
+- fabricate database availability
+
+Verify:
+
+- production database is enabled
+- production connection is available
+- deployment can connect
+- required schema exists
+- required tables exist
+- required RPCs exist
+- required indexes exist
+- migrations are compatible
+- `get_visible_instruments` works
+- financial tables exist
+- Admin tables exist
+- accounting tables exist
+- simulated operations tables exist
+
+If a manual Replit action is required to unfreeze/enable the production DB, identify the exact action and continue all other safe implementation work without pretending it is complete.
+
+---
+
+# PHASE 3 — CLERK PRODUCTION AUTHENTICATION
+
+Verify the active Clerk architecture.
+
+Required:
+
+- ClerkProvider
+- Clerk middleware
+- server-side Clerk verification
+- authenticated sessions
+- logout
+- login
+- signup
+- email verification
+- session refresh
+
+Do not create a replacement authentication system.
+
+Do not expose Clerk secrets.
+
+Do not use development authentication bypasses in production.
+
+---
+
+# PHASE 4 — ADMIN MFA
+
+Admin access must require:
+
+- authenticated Clerk session
+- SUPER_ADMIN role
+- recent verified MFA
+
+Keep:
+
+`GET /api/nova/admin-preflight`
+
+as the server-authoritative Admin gate.
+
+Correct sequence:
+
+```text
+Clerk authentication
+        ↓
+Internal account
+        ↓
+SUPER_ADMIN
+        ↓
+Admin MFA preflight
+        ↓
+Recent verified MFA
+        ↓
+Protected Admin data
+```
+
+Do not use:
+
+- localStorage
+- client-only flags
+- query parameters
+- fake MFA cookies
+- hard-coded authorization
+- public Admin identities
+
+---
+
+# PHASE 5 — ADMIN DATA FAN-OUT
+
+AdminPanel must NOT load sensitive resources until:
+
+`adminPreflight === VERIFIED`
+
+Before verification:
+
+DO NOT request:
+
+- customers
+- deposits
+- withdrawals
+- notifications
+- portfolios
+- wallets
+- operations
+- audit data
+- reports
+- financial data
+
+If MFA is missing, show:
+
+**Administrator MFA required**
+
+with the appropriate authentication action.
+
+Do not show a cascade of unrelated:
+
+`Could not load...`
+
+messages.
+
+After MFA verification, load protected Admin data normally.
+
+---
+
+# PHASE 6 — CUSTOMER REGISTRATION
+
+Implement and verify the complete customer lifecycle.
+
+A new customer must be able to:
+
+1. Open public Nova Trade.
+2. Click Sign Up.
+3. Register through Clerk.
+4. Verify email.
+5. Return to Nova Trade.
+6. Have an internal account created automatically.
+7. Enter:
+
+`UNDER_REVIEW`
+
+The customer must appear automatically in:
+
+`Admin → Customers`
+
+No manual database creation should be necessary.
+
+---
+
+# PHASE 7 — UNDER_REVIEW SECURITY
+
+While UNDER_REVIEW, server-side authorization must block:
+
+- dashboard financial data
+- trading
+- order execution
+- position close
+- deposits
+- withdrawals
+- transfers
+- balance changes
+- P/L changes
+- portfolio overrides
+- simulated operations
+- financial mutations
+
+Expected:
+
+`403 ACCOUNT_UNDER_REVIEW`
+
+Do not merely hide UI buttons.
+
+---
+
+# PHASE 8 — ADMIN CUSTOMER APPROVAL
+
+Admin Customer Detail must show:
+
+- identity
+- Clerk verification
+- UNDER_REVIEW status
+- Wallet = Not Provisioned
+- Portfolio = Not Provisioned
+- authorization explanation
+- Authorize Customer action
+
+Balance/P&L/portfolio override controls must remain unavailable until ACTIVE.
+
+Approval must require:
+
+- authenticated Admin
+- SUPER_ADMIN
+- recent verified MFA
+- non-empty audit reason
+
+Approval must atomically:
+
+```text
+UNDER_REVIEW
+      ↓
+ACTIVE
+      ↓
+wallet provisioning
+      +
+portfolio provisioning
+      +
+audit event
+      +
+notification
+```
+
+The operation must be idempotent.
+
+Repeated approval of an already-active customer must return:
+
+`409 Customer is already active`
+
+No duplicate wallet or portfolio.
+
+---
+
+# PHASE 9 — ACCOUNT EVENT TRANSITION
+
+Preserve the existing `account-events` SSE architecture.
+
+Do NOT reintroduce polling.
+
+When Admin approves a customer:
+
+```text
+UNDER_REVIEW
+      ↓
+ACTIVE
+      ↓
+account event
+      ↓
+customer session refresh
+      ↓
+Dashboard becomes available
+```
+
+Verify cleanup, reconnect, authentication, and account scoping.
+
+---
+
+# PHASE 10 — CUSTOMER DASHBOARD
+
+Once ACTIVE, the customer must be able to access:
+
+- Dashboard
+- balances
+- available balance
+- trading balance
+- wallet
+- portfolio
+- buying power
+- equity
+- positions
+- orders
+- performance
+- trade history
+- transactions
+- notifications
+
+All financial values must remain server-authoritative.
+
+---
+
+# PHASE 11 — LONG TRADING
+
+Implement and fully verify:
+
+`BUY / LONG`
+
+Required lifecycle:
+
+```text
+Order
+ ↓
+Position
+ ↓
+Reservation
+ ↓
+Market movement
+ ↓
+Unrealized P/L
+ ↓
+SELL LONG
+ ↓
+Atomic settlement
+ ↓
+Persisted realized P/L
+```
+
+Long valuation:
+
+```text
+(Current Bid - Entry Price) × Quantity
+```
+
+If Bid falls below entry:
+
+- unrealized P/L becomes negative.
+
+If Bid rises above entry:
+
+- unrealized P/L becomes positive.
+
+Do not force outcomes.
+
+---
+
+# PHASE 12 — SHORT TRADING
+
+Implement and fully verify:
+
+`SELL / SHORT`
+
+Close with:
+
+`BUY SHORT TO COVER`
+
+Short valuation:
+
+```text
+(Entry Price - Current Ask) × Quantity
+```
+
+Therefore:
+
+- Ask above entry → negative P/L
+- Ask below entry → positive P/L
+
+Again, market movement determines the result.
+
+---
+
+# PHASE 13 — SETTLEMENT
+
+Use one authoritative settlement engine.
+
+Do not duplicate financial arithmetic between:
+
+- customer close
+- Admin close
+- automated settlement
+
+On close:
+
+- use authoritative price
+- calculate realized P/L
+- persist `positions.pnl`
+- release reservation
+- update balances atomically
+- update wallet
+- create wallet transaction
+- create accounting event
+- create audit event
+- create notification where appropriate
+- update Trade History
+- update Admin Customer Detail
+
+---
+
+# PHASE 14 — ADMIN CLOSE
+
+Admin Customer Detail must use the same settlement engine.
+
+Admin must NOT have a special calculation that differs from the customer close flow.
+
+Verify:
+
+- Admin MFA
+- authorization
+- position ownership
+- authoritative price
+- atomic close
+- persisted P/L
+- balance update
+- accounting
+- wallet transaction
+- audit
+- notification
+- customer reflection
+
+---
+
+# PHASE 15 — PROFIT AND LOSS TESTING
+
+Create controlled development/test fixtures where necessary.
+
+Do NOT manipulate real user outcomes.
+
+Test both:
+
+### Long loss
+
+Bid below entry.
+
+Expected:
+
+negative P/L.
+
+### Long profit
+
+Bid above entry.
+
+Expected:
+
+positive P/L.
+
+### Short loss
+
+Ask above entry.
+
+Expected:
+
+negative P/L.
+
+### Short profit
+
+Ask below entry.
+
+Expected:
+
+positive P/L.
+
+The system must never secretly force a customer to lose.
+
+---
+
+# PHASE 16 — ACCOUNTING INTEGRITY
+
+Verify accounting event types:
+
+- CAPITAL_ALLOCATION
+- OPERATION_ALLOCATION
+- OPERATION_RETURN
+- OPERATION_LOSS
+- TRADE_RESERVATION
+- TRADE_RELEASE
+- TRADE_PROFIT
+- TRADE_LOSS
+- WITHDRAWAL
+- REFUND
+- REVERSAL
+- ADJUSTMENT
+
+Every financial mutation must have the appropriate authoritative ledger representation.
+
+Do not create duplicate ledger events during retries.
+
+Use idempotency keys.
+
+---
+
+# PHASE 17 — SIMULATED OPERATIONS
+
+Preserve the existing simulated-operation architecture.
+
+Required lifecycle:
+
+- PENDING
+- ACTIVE
+- COMPLETED
+- SETTLED
+- CANCELLED
+- FAILED
+
+Verify:
+
+- Admin authorization
+- MFA
+- customer authorization state
+- locking
+- idempotency
+- accounting events
+- wallet synchronization
+- audit records
+
+Under-review customers must remain unable to mutate or settle simulated operations.
+
+---
+
+# PHASE 18 — CONCURRENCY
+
+Add/complete automated tests for:
+
+### Concurrent customer approval
+
+Two approval requests at once.
+
+Expected:
+
+- one successful transition
+- no duplicate wallet
+- no duplicate portfolio
+- no duplicate audit/financial mutation
+
+### Concurrent position close
+
+Two close requests at once.
+
+Expected:
+
+- exactly one successful settlement
+- second request safely rejected/idempotent
+- no double balance update
+- no duplicate accounting event
+
+### Concurrent balance mutation
+
+Verify atomicity.
+
+---
+
+# PHASE 19 — TWO-USER ISOLATION
+
+Create Customer A and Customer B.
+
+Verify A cannot access B's:
+
+- wallet
+- portfolio
+- balances
+- orders
+- positions
+- transactions
+- accounting events
+- notifications
+- operations
+
+Test both direct APIs and UI.
+
+Attempt:
+
+- wrong customer ID
+- wrong position ID
+- wrong wallet ID
+- wrong portfolio ID
+
+Expected:
+
+`403` or appropriately scoped `404`.
+
+Repeat in reverse.
+
+---
+
+# PHASE 20 — ADMIN CUSTOMER SCOPING
+
+Switch rapidly between customers.
+
+Verify stale Customer Detail data is cleared.
+
+Customer A must never temporarily display Customer B's:
+
+- financial data
+- positions
+- transactions
+- audit events
+- notifications
+
+---
+
+# PHASE 21 — DIRECT FINANCIAL TABLE PROTECTION
+
+Verify direct browser/API access cannot mutate financial tables.
+
+Protected:
+
+- wallets
+- portfolios
+- orders
+- positions
+- wallet transactions
+- accounting events
+- balance adjustments
+- simulated operations
+- deposits
+- withdrawals
+
+Financial mutations must use validated server-side paths.
+
+---
+
+# PHASE 22 — PUBLIC MARKET DATA
+
+Anonymous market access remains allowed ONLY for designated global market information.
+
+Verify no anonymous access to:
+
+- account data
+- wallet data
+- portfolio data
+- positions
+- orders
+- notifications
+- Admin data
+- account events
+- financial records
+
+No public Admin identity.
+
+No public SUPER_ADMIN endpoint.
+
+---
+
+# PHASE 23 — SECURITY SEARCH
+
+Search the complete repository for:
+
+- `nova-public-admin`
+- `skipAuth`
+- `disableMFA`
+- `mfaVerified`
+- `anonymous admin`
+- `public admin`
+- `admin bypass`
+- `Clerk disabled`
+- `middleware disabled`
+- `test admin`
+- `development admin`
+- hard-coded Admin identities
+- public Admin endpoints
+
+Review every match.
+
+Development/test helpers must be impossible in production.
+
+---
+
+# PHASE 24 — PRODUCTION SECRETS
+
+Verify required production configuration by presence only.
+
+Never print values.
+
+Check:
+
+- Clerk production configuration
+- session secret
+- database connection
+- market-data configuration
+- object storage configuration if used
+- MFA configuration
+- other required application secrets
+
+Do not expose secret values in logs or reports.
+
+---
+
+# PHASE 25 — PRODUCTION DATABASE VALIDATION
+
+If the database is still frozen:
+
+- clearly report it
+- identify the exact Replit action required
+- do not bypass it
+
+If unfrozen:
+
+verify:
+
+- connection
+- schema
+- migrations
+- RPCs
+- indexes
+- table access
+- `get_visible_instruments`
+- health
+- readiness
+
+---
+
+# PHASE 26 — BROWSER TEST
+
+Perform a fresh browser lifecycle where the environment allows.
+
+### Customer
+
+1. Sign Up
+2. Verify email
+3. Confirm UNDER_REVIEW
+4. Confirm review screen
+5. Confirm financial access blocked
+6. Admin finds customer
+7. Admin opens detail
+8. Admin authorizes
+9. Approval reason recorded
+10. Wallet provisioned
+11. Portfolio provisioned
+12. Customer transitions ACTIVE
+13. Dashboard opens
+14. LONG trade
+15. Observe market-based P/L
+16. Close LONG
+17. Verify settlement
+18. SHORT trade
+19. Observe market-based P/L
+20. Close SHORT
+21. Verify settlement
+
+### Admin
+
+22. Authenticate
+23. Complete recent MFA
+24. Open Admin
+25. Customers
+26. Customer Detail
+27. Admin close
+28. Verify customer reflection
+
+### Isolation
+
+29. Create second customer
+30. Test Customer A → B access
+31. Test Customer B → A access
+32. Verify no cross-account leakage
+
+If the environment cannot perform Clerk email/MFA interactions, mark those exact steps:
+
+`BLOCKED — MANUAL REQUIRED`
+
+Do not fabricate completion.
+
+---
+
+# PHASE 27 — AUTOMATED TESTING
+
+Create or configure an appropriate test runner if none exists.
+
+Add meaningful automated tests for:
+
+- auth
+- RBAC
+- MFA
+- Admin preflight
+- protected queries
+- UNDER_REVIEW
+- approval
+- wallet provisioning
+- portfolio provisioning
+- idempotency
+- LONG
+- SHORT
+- long profit
+- long loss
+- short profit
+- short loss
+- settlement
+- Admin close
+- accounting
+- simulated operations
+- concurrency
+- cross-user isolation
+- direct financial-table protection
+
+Do not create tests that merely assert mocked success without exercising the actual authorization/settlement logic.
+
+---
+
+# PHASE 28 — FINAL BUILD VALIDATION
+
+Run:
+
+```text
+pnpm run typecheck
+```
+
+Run API typecheck.
+
+Run frontend typecheck.
+
+Run API production build.
+
+Run frontend production build.
+
+Run ESLint if configured.
+
+Run automated tests.
+
+Run:
+
+```text
+git diff --check
+```
+
+Restart API.
+
+Restart web.
+
+Verify:
+
+```text
+/api/health
+/api/healthz
+```
+
+---
+
+# PHASE 29 — RELEASE SECURITY MATRIX
+
+Produce actual results for:
+
+| Test | Expected |
+|---|---|
+| Public landing | 200 |
+| Public market data | allowed |
+| Anonymous Dashboard | 401 |
+| Anonymous Admin | 401 |
+| Anonymous Admin RPC | 401 |
+| Non-Admin Admin RPC | 403 |
+| Admin without MFA | 403 |
+| MFA-verified SUPER_ADMIN | 200 |
+| Under-review financial access | 403 |
+| Active customer own data | allowed |
+| Customer accessing another customer | 403/404 |
+| Public financial tables | denied |
+| Public Admin tables | denied |
+| Direct financial writes | denied |
+| Duplicate approval | 409/idempotent |
+| Duplicate close | rejected/idempotent |
+| Long loss | correct negative P/L |
+| Long profit | correct positive P/L |
+| Short loss | correct negative P/L |
+| Short profit | correct positive P/L |
+
+---
+
+# PHASE 30 — DO NOT PUBLISH UNTIL THESE ARE RESOLVED
+
+Production release remains blocked if:
+
+- production DB is frozen
+- production deployment cannot connect to DB
+- Admin authentication is bypassed
+- Admin MFA is bypassed
+- public Admin APIs exist
+- public financial tables exist
+- customer isolation fails
+- settlement is not atomic
+- duplicate financial settlement is possible
+- authenticated customer lifecycle has not been validated
+- critical automated tests fail
+
+Do not mark a blocked item as PASS.
+
+---
+
+# FINAL OUTPUT
+
+Return a complete release report with:
+
+## Root causes found
+
+List every actual defect discovered.
+
+## Code changes
+
+List every implementation change.
+
+## Security
+
+Explain:
+
+- Clerk
+- RBAC
+- MFA
+- Admin preflight
+- financial authorization
+- customer isolation
+
+## Trading
+
+Explain:
+
+- LONG
+- SHORT
+- unrealized P/L
+- realized P/L
+- settlement
+- Admin close
+
+## Accounting
+
+Explain:
+
+- wallet
+- ledger
+- accounting events
+- audit
+- idempotency
+
+## Testing
+
+Provide actual results.
+
+## Production
+
+State:
+
+- database status
+- deployment status
+- secrets/configuration status
+
+## Manual requirements
+
+Clearly identify anything that still requires a real browser, Clerk account, email inbox, MFA, or Replit environment action.
+
+## Final status
+
+Use exactly one:
+
+`READY FOR PRODUCTION`
+
+or
+
+`BLOCKED — ENVIRONMENT`
+
+or
+
+`BLOCKED — MANUAL REQUIRED`
+
+or
+
+`BLOCKED — ENGINEERING DEFECT`
+
+Do not claim READY FOR PRODUCTION while a required production database or authentication lifecycle remains unverified.
+
+---
+
+# FINAL OBJECTIVE
+
+Finish the Nova Trade platform as one coherent system:
+
+Public Visitor
+→ Landing
+→ Login / Sign Up
+
+Customer
+→ Clerk Authentication
+→ Email Verification
+→ UNDER_REVIEW
+→ Admin Authorization
+→ ACTIVE
+→ Wallet + Portfolio
+→ Dashboard
+→ LONG / SHORT Trading
+→ Market-Based P/L
+→ Atomic Settlement
+→ History / Accounting / Notifications
+
+Admin
+→ Clerk Authentication
+→ SUPER_ADMIN
+→ Recent Verified MFA
+→ Admin Preflight
+→ Customers
+→ Customer Detail
+→ Authorization
+→ Operations
+→ Deposits / Withdrawals
+→ Admin Close
+→ Auditing
+
+All sensitive actions must remain:
+
+**authenticated + authorized + MFA-protected where required + server-authoritative + atomic + auditable + idempotent.**
+
+Complete every safe engineering task you can in this run.
+
+Do not stop at an audit.
+
+Do not remove security controls.
+
+Do not fabricate manual verification.
+
+Do not publish through a frozen production database.
+
+Fix actual defects immediately and continue until the remaining blockers are genuinely external/manual.

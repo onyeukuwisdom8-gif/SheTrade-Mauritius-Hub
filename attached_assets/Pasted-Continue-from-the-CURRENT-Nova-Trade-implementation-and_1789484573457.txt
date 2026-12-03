@@ -1,0 +1,1198 @@
+Continue from the CURRENT Nova Trade implementation and perform the FINAL comprehensive production-hardening, debugging, financial-consistency, functionality-completion, and publish-readiness pass.
+
+DO NOT rebuild the application from scratch.
+
+DO NOT discard or replace existing working functionality.
+
+DO NOT undo the completed P/L, Trade History, settlement, or four-action trading implementation.
+
+The objective is to take the current application from:
+
+**NOT READY — BLOCKERS REMAIN**
+
+to:
+
+**READY FOR PRODUCTION**
+
+only after every blocker has actually been resolved and verified.
+
+==================================================
+
+# EXISTING IMPLEMENTATION — PRESERVE
+
+==================================================
+
+The following functionality has already been implemented and verified.
+
+DO NOT REGRESS IT.
+
+## Four-action trading model
+
+1. BUY / LONG
+
+   * Opens a long position.
+
+2. SELL / SHORT
+
+   * Opens a short position.
+
+3. SELL LONG
+
+   * Closes an existing long position.
+
+4. BUY SHORT TO COVER
+
+   * Closes an existing short position.
+
+Existing protections:
+
+* Duplicate close clicks are prevented while settlement is processing.
+* Visible "Closing..." feedback.
+* Success messages.
+* Server-error messages.
+* Main Trading Portal updated.
+* Positions page updated.
+* Server-authoritative pricing.
+* Atomic close-position settlement.
+* Mobile layout preserved.
+
+## Existing P/L hardening
+
+Already implemented:
+
+* Performance analytics use authoritative settled `positions.pnl`.
+* Duplicate browser-side realized P/L calculations removed.
+* Closed counts only include `status = closed`.
+* Equity curve uses settled P/L.
+* Win/loss statistics use settled P/L.
+* Net P/L uses settled P/L.
+* Per-instrument analytics use settled P/L.
+* Performance refreshes after server `account-update` events.
+* Trade History refreshes after server `account-update` events.
+
+## Existing Trade History
+
+Already implemented:
+
+* Complete action lifecycle.
+* `BUY / LONG → SELL LONG`
+* `SELL / SHORT → BUY TO COVER`
+* Asset search.
+* Start date filter.
+* End date filter.
+* Open filter.
+* Closed filter.
+* Winning filter.
+* Losing filter.
+* Authoritative P/L CSV export.
+* Recoverable loading-error state.
+
+## Existing verification
+
+Already passing:
+
+* TypeScript.
+* Production frontend build.
+* `git diff --check`.
+* Frontend workflow restart.
+* API workflow.
+* Mobile preview.
+* No new browser runtime errors.
+
+Do not remove or weaken any of this functionality.
+
+==================================================
+
+# CURRENT KNOWN PRODUCTION BLOCKERS
+
+==================================================
+
+The current application is NOT READY because of:
+
+1. Production Clerk keys/configuration are unresolved.
+2. Duplicate production financial records exist.
+3. Canonical wallet/portfolio mismatches exist.
+4. Authenticated financial-flow verification is incomplete.
+5. Task #33 — centralized live unrealized P/L — is still proposed/not fully completed.
+
+Resolve ALL of these.
+
+Do not simply document them.
+
+==================================================
+
+# 1. COMPLETE TASK #33
+
+==================================================
+
+Implement the proposed centralized live unrealized P/L architecture.
+
+The following must NOT independently calculate conflicting live P/L values:
+
+* Overview.
+* Portfolio.
+* Positions.
+* Performance.
+* Trade Portal.
+
+Create one authoritative server-side live unrealized P/L calculation/data service.
+
+All relevant frontend views must consume the same authoritative result.
+
+The architecture should be:
+
+AUTHORITATIVE POSITION DATA
++
+AUTHORITATIVE CURRENT PRICE
++
+CENTRALIZED P/L SERVICE
+→
+LIVE UNREALIZED P/L
+→
+FRONTEND VIEWS
+
+Ensure:
+
+# Overview
+
+# Portfolio
+
+# Positions
+
+# Performance
+
+Trade Portal
+
+when they represent the same live unrealized P/L concept.
+
+Do not duplicate financial formulas throughout React components.
+
+Do not trust client-side calculations as the financial source of truth.
+
+Clearly distinguish:
+
+* Realized P/L
+* Unrealized P/L
+* Total P/L
+* Settled P/L
+
+Do not mix them.
+
+==================================================
+
+# 2. FIX DUPLICATE PRODUCTION FINANCIAL RECORDS
+
+==================================================
+
+Investigate the reported duplicate production financial records.
+
+DO NOT blindly delete records.
+
+First determine:
+
+* What records are duplicates.
+* Why they were created.
+* Which record is canonical.
+* Whether they represent genuine financial events.
+* Whether they have dependencies.
+* Whether they are referenced by orders, positions, trades, balances, wallets, or portfolios.
+
+Build a safe reconciliation plan.
+
+Use database transactions.
+
+Preserve legitimate financial history.
+
+If duplicate records are unquestionably erroneous duplicates, reconcile them safely according to the application's accounting model.
+
+Do NOT alter genuine financial history merely to make numbers look correct.
+
+After reconciliation verify:
+
+* One canonical record.
+* Correct foreign-key relationships.
+* Correct balance.
+* Correct portfolio.
+* Correct positions.
+* Correct trade history.
+* Correct P/L.
+* No broken references.
+
+Create regression tests so the same duplicate condition cannot recur.
+
+==================================================
+
+# 3. RESOLVE CANONICAL WALLET / PORTFOLIO MISMATCHES
+
+==================================================
+
+Investigate all wallet/account/portfolio relationships.
+
+Determine the application's canonical model for:
+
+USER
+→ ACCOUNT
+→ WALLET
+→ PORTFOLIO
+→ POSITIONS
+→ ORDERS
+→ TRADES
+→ TRANSACTIONS
+
+Identify mismatched or orphaned relationships.
+
+Do not create arbitrary new wallets or portfolios simply to make the UI work.
+
+Determine which record is authoritative.
+
+Correct application references to the canonical records.
+
+Verify:
+
+* Dashboard balance.
+* Trade Portal balance.
+* Portfolio value.
+* Available cash.
+* Positions.
+* Orders.
+* Trade History.
+* P/L.
+
+all resolve against the correct account/wallet/portfolio.
+
+Add safeguards preventing future cross-account or cross-portfolio mismatches.
+
+==================================================
+
+# 4. COMPLETE AUTHENTICATED FINANCIAL-FLOW VERIFICATION
+
+==================================================
+
+Perform real authenticated end-to-end testing against the intended environment.
+
+Test with a controlled test account.
+
+Verify:
+
+LOGIN
+→ ACCOUNT
+→ BALANCE
+→ TRADE PORTAL
+→ BUY/LONG
+→ POSITION
+→ SELL LONG
+→ SETTLEMENT
+→ BALANCE UPDATE
+→ P/L
+→ TRADE HISTORY
+
+Then:
+
+SELL/SHORT
+→ POSITION
+→ BUY SHORT TO COVER
+→ SETTLEMENT
+→ BALANCE UPDATE
+→ P/L
+→ TRADE HISTORY
+
+Verify server-side authorization at every stage.
+
+Verify that the browser cannot alter:
+
+* Execution price.
+* Account ID.
+* User ID.
+* Position ID.
+* P/L.
+* Settlement amount.
+
+==================================================
+
+# 5. FIX USER REGISTRATION / ADMIN VISIBILITY
+
+==================================================
+
+Ensure:
+
+REGISTRATION
+→ AUTHENTICATION
+→ `/registration/pending`
+→ JIT PROVISIONING
+→ `profiles`
+→ ACCOUNT/CUSTOMER
+→ ADMIN PANEL
+
+works reliably.
+
+Every legitimate registered user must appear in:
+
+* Admin Users.
+* Customers.
+* User Detail.
+
+Verify:
+
+`get_all_users`
+
+`get_user_detail`
+
+`admin_get_customers`
+
+are consistent.
+
+Fix:
+
+* Missing profiles.
+* Failed JIT provisioning.
+* Race conditions.
+* Wrong database.
+* Wrong user ID.
+* Stale cache.
+* Pagination issues.
+* Filtering issues.
+* Frontend state issues.
+
+Prevent duplicate profiles/accounts.
+
+==================================================
+
+# 6. FIX BALANCE DATA FLOW
+
+==================================================
+
+Audit:
+
+DATABASE
+→ ACCOUNT
+→ WALLET
+→ PORTFOLIO
+→ BACKEND
+→ API
+→ FRONTEND STATE
+→ DASHBOARD
+→ TRADE PORTAL
+
+Resolve any condition where a valid account balance displays as zero or another incorrect value.
+
+Investigate:
+
+* Wrong account.
+* Wrong wallet.
+* Wrong portfolio.
+* Wrong user.
+* Wrong API field.
+* Decimal conversion.
+* Null fallback.
+* Stale state.
+* Cache.
+* Race condition.
+* Mock data.
+* Development data.
+
+NEVER hard-code a balance.
+
+NEVER fabricate a transaction.
+
+==================================================
+
+# 7. PRESERVE AUTHORITATIVE SETTLEMENT
+
+==================================================
+
+Maintain server-authoritative pricing and atomic settlement.
+
+For every close:
+
+1. Authenticate user.
+2. Verify ownership.
+3. Verify position exists.
+4. Verify position is open.
+5. Verify quantity.
+6. Obtain authoritative execution/current price.
+7. Calculate settlement server-side.
+8. Calculate realized P/L server-side.
+9. Update financial records atomically.
+10. Update position status.
+11. Create the appropriate trade/history record.
+12. Emit account update.
+13. Refresh affected frontend views.
+
+If any step fails, do not partially settle the transaction.
+
+==================================================
+
+# 8. TRADE HISTORY FINALIZATION
+
+==================================================
+
+Preserve existing Trade History.
+
+Ensure it accurately reflects the complete lifecycle:
+
+BUY / LONG
+→ SELL LONG
+
+SELL / SHORT
+→ BUY SHORT TO COVER
+
+Show:
+
+* Asset.
+* Direction.
+* Action.
+* Quantity.
+* Entry.
+* Exit.
+* Current price where applicable.
+* Open time.
+* Close time.
+* Status.
+* Realized P/L.
+* P/L %.
+* Fees where supported.
+* Live/Simulation indicator where applicable.
+
+Trade History must use authoritative server records.
+
+CSV export must match the displayed authoritative data.
+
+==================================================
+
+# 9. PERFORMANCE ANALYTICS
+
+==================================================
+
+Preserve the existing authoritative settled P/L implementation.
+
+Verify:
+
+* Equity curve.
+* Net P/L.
+* Winning trades.
+* Losing trades.
+* Win rate.
+* Closed count.
+* Per-instrument P/L.
+* Realized P/L.
+
+use authoritative settled `positions.pnl`.
+
+Do not reintroduce browser-side duplicate realized P/L calculations.
+
+==================================================
+
+# 10. USER DASHBOARD
+
+==================================================
+
+Complete the dashboard.
+
+Under the main balance section display:
+
+* Available Cash.
+* Account Balance.
+* Portfolio Value.
+* Invested Value.
+* Realized P/L.
+* Unrealized P/L.
+* Total P/L.
+* Today's P/L where supported.
+* Open Positions.
+* Recent Trades.
+
+Under the balance area provide a clear trade record section.
+
+Ensure data refreshes after:
+
+* Open trade.
+* Close trade.
+* Settlement.
+* Account update.
+* Position update.
+
+==================================================
+
+# 11. ADMIN → FRONTEND REFLECTION
+
+==================================================
+
+Complete reliable synchronization between authorized Admin Panel operations and the user frontend.
+
+For legitimate configuration changes that are intended to be user-visible:
+
+ADMIN ACTION
+→ SERVER
+→ DATABASE
+→ EVENT
+→ USER FRONTEND
+
+Use existing:
+
+* `account-update`
+* WebSocket/SSE
+* Query invalidation
+* Targeted refetch
+
+where appropriate.
+
+Do not use excessive polling.
+
+Do not allow frontend-only state to override server state.
+
+==================================================
+
+# 12. SIMULATION / DEMO MODE
+
+==================================================
+
+If administrator-controlled market scenarios are part of the product, keep them explicitly separated from live trading.
+
+Use:
+
+SIMULATION
+or
+DEMO
+
+labels.
+
+Administrators may configure simulation scenarios for testing/demo purposes.
+
+The user must clearly know when data is simulated.
+
+Never represent administrator-controlled simulated prices or outcomes as genuine external market results.
+
+Live trading must continue using authoritative live market/execution data.
+
+Do not mix simulation P/L with real financial P/L.
+
+==================================================
+
+# 13. COMPLETE ADMIN PANEL
+
+==================================================
+
+Audit and complete:
+
+* Admin Dashboard.
+* Users.
+* Customers.
+* User Detail.
+* Accounts.
+* Wallets where applicable.
+* Portfolios.
+* Orders.
+* Positions.
+* Trades.
+* Transactions.
+* Simulation.
+* Audit Logs.
+* Notifications.
+* Settings.
+* Reports.
+
+Every action must have:
+
+* Authorization.
+* Validation.
+* Persistence.
+* Error handling.
+* Success feedback.
+* Audit logging where sensitive.
+
+==================================================
+
+# 14. COMPLETE ALL MISSING USER PAGES
+
+==================================================
+
+Inventory every route and complete all legitimate missing/unfinished functionality.
+
+Verify:
+
+* Home.
+* Login.
+* Registration.
+* Password recovery.
+* Verification.
+* Dashboard.
+* Account.
+* Profile.
+* Settings.
+* Security.
+* Trade Portal.
+* Portfolio.
+* Positions.
+* Orders.
+* Trade History.
+* Trade Detail.
+* Transactions.
+* Notifications.
+
+Do not create unnecessary duplicate pages.
+
+==================================================
+
+# 15. API AUDIT
+
+==================================================
+
+Inventory every API endpoint.
+
+Verify:
+
+* Endpoint.
+* Method.
+* Authentication.
+* Authorization.
+* Input validation.
+* Database interaction.
+* Response schema.
+* Error handling.
+* Frontend compatibility.
+
+Remove/migrate obsolete API references only when confirmed unused.
+
+==================================================
+
+# 16. DATABASE INTEGRITY
+
+==================================================
+
+Verify:
+
+* Foreign keys.
+* Unique constraints.
+* Account relationships.
+* Wallet relationships.
+* Portfolio relationships.
+* Position relationships.
+* Order relationships.
+* Trade relationships.
+* Transaction relationships.
+* P/L relationships.
+
+Check for orphaned records.
+
+Check for duplicate records.
+
+Check for inconsistent ownership.
+
+Do not delete data blindly.
+
+==================================================
+
+# 17. CLERK PRODUCTION CONFIGURATION — BLOCKER
+
+==================================================
+
+The current browser warning indicates Clerk development keys/configuration remain unresolved.
+
+Investigate the actual deployed production environment.
+
+Determine whether production is using:
+
+* Clerk development publishable key.
+* Clerk development secret key.
+* Development instance.
+* Incorrect production instance.
+* Incorrect domain configuration.
+* Incorrect allowed origins.
+* Incorrect redirect URLs.
+
+Configure the application for the correct Clerk production environment.
+
+Do NOT expose secret values.
+
+Do NOT print secret values.
+
+Only report:
+
+VARIABLE = PRESENT/MISSING/CORRECT/INCORRECT
+
+Verify the deployed production build after configuration.
+
+The Clerk development-key warning must be resolved before declaring READY.
+
+==================================================
+
+# 18. SECURITY HARDENING
+
+==================================================
+
+Verify:
+
+* Authentication.
+* RBAC.
+* Admin authorization.
+* User ownership.
+* Account ownership.
+* Wallet ownership.
+* Portfolio ownership.
+* Position ownership.
+* Order ownership.
+* Transaction authorization.
+* IDOR protection.
+* Session security.
+* Secure cookies.
+* Input validation.
+* API authorization.
+
+A normal user must never be able to manipulate:
+
+* Another user's balance.
+* Another user's trades.
+* Another user's positions.
+* Another user's P/L.
+* Admin operations.
+* Simulation configuration.
+
+==================================================
+
+# 19. RUNTIME ERROR AUDIT
+
+==================================================
+
+Perform another complete browser/server audit after all fixes.
+
+Check:
+
+* Browser console.
+* Network tab.
+* Server logs.
+* API logs.
+* Database logs.
+* React runtime.
+* Authentication.
+* Trading.
+* Portfolio.
+* Performance.
+* Trade History.
+* Admin Panel.
+
+Fix every production-impacting runtime error.
+
+Do not simply suppress errors.
+
+==================================================
+
+# 20. MOBILE AUDIT
+
+==================================================
+
+Verify:
+
+* Dashboard.
+* Trade Portal.
+* Positions.
+* Portfolio.
+* Trade History.
+* Performance.
+* Admin Panel.
+
+on mobile.
+
+Fix:
+
+* Overflow.
+* Broken tables.
+* Charts.
+* Navigation.
+* Buttons.
+* Forms.
+* Modals.
+
+==================================================
+
+# 21. PERFORMANCE AUDIT
+
+==================================================
+
+Check:
+
+* API frequency.
+* Query efficiency.
+* N+1 queries.
+* Excessive polling.
+* Cache invalidation.
+* React re-renders.
+* Memory leaks.
+* Large payloads.
+
+Do not sacrifice financial correctness for performance.
+
+==================================================
+
+# 22. PRODUCTION DATA SAFETY
+
+==================================================
+
+NEVER:
+
+* Hard-code balances.
+* Fabricate users.
+* Fabricate trades.
+* Fabricate deposits.
+* Fabricate withdrawals.
+* Fabricate P/L.
+* Modify genuine financial history merely to satisfy UI expectations.
+* Delete production records blindly.
+
+Any data repair must be:
+
+* Justified.
+* Auditable.
+* Transactional.
+* Reversible where practical.
+* Tested.
+
+==================================================
+
+# 23. TEST SUITE
+
+==================================================
+
+Run and fix failures in:
+
+* TypeScript.
+* ESLint.
+* Unit tests.
+* Integration tests.
+* API tests.
+* Authentication tests.
+* Database tests.
+* Security tests.
+* Trading tests.
+* Settlement tests.
+* P/L tests.
+* Production build.
+* `git diff --check`.
+
+Add regression tests for every critical blocker fixed.
+
+==================================================
+
+# 24. CRITICAL REGRESSION TESTS
+
+==================================================
+
+Explicitly test:
+
+### Registration
+
+New user
+→ profile
+→ account
+→ Admin Panel visibility.
+
+### Balance
+
+Authoritative balance
+→ Dashboard
+→ Trade Portal
+→ Portfolio
+→ Positions.
+
+All matching where they represent the same financial value.
+
+### Long
+
+BUY / LONG
+→ Position
+→ SELL LONG
+→ Atomic settlement
+→ Realized P/L
+→ Trade History.
+
+### Short
+
+SELL / SHORT
+→ Position
+→ BUY SHORT TO COVER
+→ Atomic settlement
+→ Realized P/L
+→ Trade History.
+
+### Live P/L
+
+Authoritative position/current price
+→ Centralized live P/L service
+→ Overview
+→ Portfolio
+→ Positions
+→ Performance
+→ Trade Portal.
+
+All must remain consistent.
+
+### Admin
+
+Admin operation
+→ Database
+→ Event
+→ Frontend reflection.
+
+### Security
+
+Normal user
+→ cannot access admin operation.
+
+Normal user
+→ cannot modify financial records.
+
+==================================================
+
+# 25. PRODUCTION SMOKE TEST
+
+==================================================
+
+Perform the actual authenticated production smoke test.
+
+Test:
+
+REGISTER
+→ LOGIN
+→ DASHBOARD
+→ ACCOUNT
+→ BALANCE
+→ TRADE PORTAL
+→ BUY/LONG
+→ POSITION
+→ SELL LONG
+→ SETTLEMENT
+→ P/L
+→ HISTORY
+
+Then:
+
+SELL/SHORT
+→ POSITION
+→ BUY SHORT TO COVER
+→ SETTLEMENT
+→ P/L
+→ HISTORY
+
+Then:
+
+ADMIN LOGIN
+→ USERS
+→ CUSTOMER
+→ USER DETAIL
+→ TRADING
+→ POSITIONS
+→ ORDERS
+→ AUDIT
+
+Verify every critical response.
+
+==================================================
+
+# 26. FINAL PRODUCTION DEPLOYMENT CHECK
+
+==================================================
+
+Before publishing verify:
+
+* Production Clerk configuration.
+* Production database.
+* Production API.
+* Production environment variables.
+* Authentication.
+* Database connectivity.
+* Wallet/portfolio consistency.
+* Financial record integrity.
+* Trading.
+* Settlement.
+* P/L.
+* Trade History.
+* Admin Panel.
+* User registration.
+* Mobile UI.
+* Error handling.
+* Security.
+* Build.
+
+Do not publish until blockers are actually resolved.
+
+==================================================
+
+# 27. FINAL REPORT
+
+==================================================
+
+Return a complete report with:
+
+## COMPLETED
+
+List every feature and fix completed.
+
+## ROOT CAUSES
+
+Explain the root cause of each major issue.
+
+## USER REGISTRATION
+
+Explain exactly how registration, JIT provisioning, profiles, accounts, and Admin Panel visibility now work.
+
+## FINANCIAL DATA
+
+Explain the canonical relationship between:
+
+Account
+Wallet
+Portfolio
+Position
+Order
+Trade
+Transaction
+
+## DUPLICATE RECORDS
+
+Explain what duplicate financial records were found and how they were safely reconciled.
+
+Do not expose sensitive information.
+
+## BALANCE
+
+Explain how authoritative balances now reach:
+
+Dashboard
+Trade Portal
+Portfolio
+Positions
+
+## P/L
+
+Explain the centralized live unrealized P/L architecture.
+
+Confirm that Overview, Portfolio, Positions, Performance, and Trade Portal use the same authoritative source.
+
+## TRADING
+
+Confirm:
+
+BUY / LONG
+SELL / SHORT
+SELL LONG
+BUY SHORT TO COVER
+
+and confirm atomic server settlement remains intact.
+
+## TRADE HISTORY
+
+Confirm complete lifecycle tracking and authoritative CSV export.
+
+## ADMIN SYNCHRONIZATION
+
+Explain how authorized admin changes reach the frontend.
+
+## CLERK
+
+Report production authentication configuration status.
+
+Do not expose secrets.
+
+## SECURITY
+
+List security fixes.
+
+## PAGES
+
+List all completed pages.
+
+## TEST RESULTS
+
+Report exact results for:
+
+TypeScript
+ESLint
+Unit Tests
+Integration Tests
+API Tests
+Auth Tests
+Database Tests
+Security Tests
+Trading Tests
+Settlement Tests
+P/L Tests
+Production Build
+Browser Runtime
+Mobile
+End-to-End
+`git diff --check`
+
+## REMAINING ISSUES
+
+Categorize:
+
+BLOCKER
+HIGH
+MEDIUM
+LOW
+
+Do not hide unresolved issues.
+
+==================================================
+
+# FINAL STATUS
+
+==================================================
+
+Return:
+
+**READY FOR PRODUCTION**
+
+ONLY if:
+
+* Clerk production configuration is correct.
+* Duplicate financial records are safely resolved.
+* Canonical wallet/portfolio relationships are correct.
+* Authenticated financial flows have been verified.
+* Centralized live P/L is implemented and verified.
+* Four trading actions work.
+* Settlement is atomic.
+* User registration works.
+* Users appear in Admin Panel.
+* Trade History is authoritative.
+* Financial balances are authoritative.
+* No critical runtime errors remain.
+* Security checks pass.
+* Production build passes.
+* End-to-end testing passes.
+
+Otherwise return:
+
+**NOT READY — BLOCKERS REMAIN**
+
+and identify every blocker with the exact action required.
+
+==================================================
+
+# ABSOLUTE RULES
+
+==================================================
+
+1. Preserve the existing four-action trading model.
+2. Preserve server-authoritative pricing.
+3. Preserve atomic settlement.
+4. Preserve authoritative settled `positions.pnl`.
+5. Do not reintroduce browser-side duplicate realized P/L.
+6. Complete Task #33.
+7. Do not hard-code financial values.
+8. Do not fabricate financial records.
+9. Do not fabricate users.
+10. Do not secretly manipulate real-user financial outcomes.
+11. Keep simulation/demo functionality clearly separated from live trading.
+12. Do not weaken authentication.
+13. Do not weaken authorization.
+14. Do not delete production data blindly.
+15. Do not expose secrets.
+16. Do not merely suppress browser/server errors.
+17. Do not stop after the first problem.
+18. Fix root causes.
+19. Test actual authenticated flows.
+20. Do not declare production-ready until the real blockers are resolved and verified.
+
+FINAL OBJECTIVE:
+
+Turn the CURRENT Nova Trade application into a complete, secure, data-consistent, fully tested, production-ready website suitable for publishing.

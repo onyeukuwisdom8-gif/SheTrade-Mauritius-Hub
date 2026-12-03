@@ -1,0 +1,833 @@
+This is a strong milestone. **Do not publish yet** if your goal is a genuinely verified production release—the remaining authenticated Clerk lifecycle is the critical release check.
+
+The best next step is to have Replit perform everything it can automatically, then give you a **single, exact manual browser test** for the Clerk-dependent portion.
+
+Paste this into Replit:
+
+# Nova Trade — Final Release Validation, Authenticated Lifecycle & Production Readiness
+
+Continue from the current Nova Trade implementation. Do NOT rebuild working features or weaken existing authorization, accounting, trading, Admin, MFA, or security controls.
+
+The application has already passed:
+- API typecheck
+- Frontend typecheck
+- API production build
+- Frontend production build
+- git diff --check
+- API workflow restart
+- Web workflow restart
+- /api/health
+- /api/healthz
+- unauthenticated dashboard authorization = 401
+- unauthenticated trading RPC authorization = 401
+- public preview rendering
+- fresh-browser console validation
+
+The remaining release requirement is the authenticated Clerk lifecycle.
+
+Your job now is to finish all automatable release validation, verify the entire lifecycle end-to-end as far as the environment permits, identify anything still incomplete, and prepare the application for a controlled production release.
+
+---
+
+## 1. DO A FULL RELEASE AUDIT FIRST
+
+Inspect the entire repository before changing anything.
+
+Verify:
+
+- authentication
+- Clerk integration
+- registration/signup
+- email verification handling
+- account synchronization
+- account authorization states
+- UNDER_REVIEW behavior
+- ACTIVE behavior
+- SUSPENDED behavior
+- Admin RBAC
+- Admin MFA requirements
+- customer provisioning
+- canonical portfolio
+- canonical wallet
+- orders
+- positions
+- trade settlement
+- realized P/L
+- unrealized P/L
+- wallet transactions
+- accounting events
+- simulated operations
+- balance adjustments
+- notifications
+- audit events
+- deposits
+- withdrawals
+- transfers
+- Admin Customer Detail
+- customer list
+- customer filtering
+- customer authorization
+- Admin position close
+- cross-user isolation
+- idempotency
+- concurrency
+- database constraints
+- production environment configuration
+
+Do not assume that passing typecheck/build means the feature is complete.
+
+Trace the actual server-side authorization and mutation paths.
+
+---
+
+# 2. PUBLIC SIGNUP → UNDER_REVIEW
+
+Verify that a brand-new non-admin user can:
+
+1. Open Nova Trade.
+2. Select Create Account / Sign Up.
+3. Complete Clerk registration.
+4. Complete the required verification flow when available.
+5. Have the application create/synchronize the internal customer record.
+6. Enter `UNDER_REVIEW`.
+
+A newly registered customer MUST NOT automatically become ACTIVE.
+
+Verify that an UNDER_REVIEW customer has:
+
+- no usable trading wallet
+- no usable portfolio
+- no trading access
+- no deposit access
+- no withdrawal access
+- no transfer access
+- no order execution access
+- no position close access
+- no financial mutation access
+- no simulated-operation mutation access
+- no Admin balance adjustment access
+- no P/L adjustment access
+- no portfolio override access
+
+All protected server endpoints must enforce this independently of the frontend.
+
+Never rely only on hidden UI controls.
+
+---
+
+# 3. REVIEW SCREEN
+
+Verify the UNDER_REVIEW experience.
+
+The customer should receive a clear review-status screen explaining:
+
+- account registration is complete
+- authorization is pending
+- financial/trading functionality is unavailable until approval
+
+The application must automatically refresh/synchronize account authorization state.
+
+Once an Admin approves the customer, the user should be able to transition from the review state without requiring a hard browser reload.
+
+Do not introduce polling that creates excessive API/database traffic.
+
+Use a safe refresh strategy appropriate to the existing architecture.
+
+---
+
+# 4. ADMIN CUSTOMER DISCOVERY
+
+Verify that a newly registered user automatically appears in:
+
+Admin → Customers
+
+The customer list must show:
+
+- customer identity
+- verification state
+- authorization status
+- UNDER_REVIEW state
+- relevant account metadata
+
+Verify:
+
+- search
+- status filtering
+- customer selection
+- stale customer state clearing
+- deterministic customer loading
+- no cross-customer data leakage
+
+The Admin must not need to manually create the customer.
+
+---
+
+# 5. ADMIN CUSTOMER DETAIL
+
+Open the new UNDER_REVIEW customer.
+
+Verify that Customer Detail clearly shows:
+
+- identity
+- Clerk verification state
+- authorization status
+- account status
+- provisioning state
+- wallet state
+- portfolio state
+- orders
+- positions
+- transactions
+- accounting events
+- simulated operations
+- notifications
+- balance adjustments
+- audit activity
+- deposit requests
+- withdrawal requests
+- last activity
+
+For an UNDER_REVIEW customer:
+
+- show `Not Provisioned`
+- do not display misleading zero balances as though a financial account already exists
+- clearly explain that authorization is required
+- show the explicit `Authorize Customer` action
+- hide balance adjustment controls
+- hide financial override controls
+
+Do not expose another customer's financial information.
+
+---
+
+# 6. ADMIN AUTHORIZATION
+
+Verify the authorization workflow.
+
+Admin selects:
+
+Authorize Customer
+
+The server must require:
+
+- authenticated Admin
+- required Admin MFA state according to existing RBAC
+- customer currently in UNDER_REVIEW
+- valid authorization transition
+- non-empty approval reason
+
+Reject:
+
+- missing reason
+- whitespace-only reason
+- invalid customer
+- already ACTIVE customer
+- unauthorized caller
+- unauthenticated caller
+- Admin without required MFA
+
+The approval reason must be persisted in the appropriate audit structure.
+
+---
+
+# 7. ATOMIC PROVISIONING
+
+Authorization must atomically perform the existing provisioning workflow.
+
+Expected result:
+
+UNDER_REVIEW
+→ ACTIVE
+→ canonical wallet created
+→ canonical portfolio created
+
+Verify:
+
+- exactly one canonical wallet
+- exactly one canonical portfolio
+- no duplicate provisioning
+- correct customer ownership
+- deterministic selection
+- correct initial financial state
+- audit event
+- customer notification
+
+Approval must be idempotent.
+
+If the Admin double-clicks or two approval requests race:
+
+- do not create duplicate wallet
+- do not create duplicate portfolio
+- do not duplicate accounting events
+- do not corrupt authorization state
+
+Do not delete, merge, or overwrite financial records simply to make tests pass.
+
+If a database constraint prevents safe operation, report the actual blocker.
+
+---
+
+# 8. ACTIVE CUSTOMER → DASHBOARD
+
+After approval:
+
+1. Customer session refreshes.
+2. Authorization state becomes ACTIVE.
+3. Review screen transitions appropriately.
+4. Dashboard becomes accessible.
+5. Canonical wallet is loaded.
+6. Canonical portfolio is loaded.
+7. Financial values are loaded from authoritative server responses.
+
+Verify the dashboard displays the authoritative:
+
+- cash balance
+- available balance
+- trading balance
+- total balance
+- reserved funds
+- equity
+- buying power
+- realized P/L
+- unrealized P/L
+- total P/L
+
+Do not calculate authoritative financial values independently in the browser.
+
+---
+
+# 9. COMPLETE TRADING LIFECYCLE
+
+Using the approved test user:
+
+### LONG
+
+Execute:
+
+BUY / LONG
+
+Verify:
+
+- order created
+- order is associated with the correct customer
+- position created
+- available cash reservation occurs
+- canonical balances update
+- Admin Customer Detail sees the order
+- Admin Customer Detail sees the position
+- Trade History sees the lifecycle
+
+### LONG LOSS
+
+Using authoritative market pricing, if the market moves below the entry price:
+
+Long unrealized P/L must become negative.
+
+Formula:
+
+`(Current Bid - Entry Price) × Quantity`
+
+When closed:
+
+- close using authoritative Bid
+- persist final P/L in `positions.pnl`
+- negative P/L must flow through settlement/accounting
+- balance updates atomically
+- wallet transaction recorded
+- accounting event recorded
+- trade history updated
+- Admin reflects the same result
+
+### LONG PROFIT
+
+If the market moves above entry:
+
+- unrealized P/L becomes positive
+- closing realizes positive P/L
+- accounting and balances update symmetrically
+
+Do not force a loss or profit.
+
+Market movement must determine the result.
+
+---
+
+# 10. COMPLETE SHORT LIFECYCLE
+
+Execute:
+
+SELL / SHORT
+
+Verify:
+
+- short order
+- position creation
+- reservation
+- balance updates
+- Admin visibility
+
+For shorts:
+
+`Unrealized P/L = (Entry Price - Current Ask) × Quantity`
+
+Therefore:
+
+- market rises → negative P/L
+- market falls → positive P/L
+
+Close with:
+
+BUY SHORT TO COVER
+
+using authoritative Ask pricing.
+
+Persist final P/L in:
+
+`positions.pnl`
+
+Verify the accounting and balance impact is correct.
+
+Do not implement hidden logic that intentionally causes customer losses.
+
+---
+
+# 11. ADMIN POSITION CLOSE
+
+Admin must be able to close an authorized customer's open position using the same core server settlement engine.
+
+Do NOT create a second settlement implementation for Admin.
+
+Admin close must:
+
+- authenticate
+- pass RBAC
+- satisfy existing MFA requirements
+- use authoritative pricing
+- prevent duplicate close
+- atomically settle
+- persist P/L
+- update balances
+- write wallet transaction
+- write accounting event
+- write audit event
+- notify customer where appropriate
+
+Customer dashboard and Admin Customer Detail must converge on the same authoritative state.
+
+---
+
+# 12. TRADE HISTORY
+
+Verify both lifecycle forms:
+
+`BUY / LONG → SELL LONG`
+
+and
+
+`SELL / SHORT → BUY TO COVER`
+
+Verify:
+
+- entry
+- exit
+- quantity
+- instrument
+- timestamps
+- direction
+- status
+- realized P/L
+- filtering
+- date filtering
+- search
+- CSV export
+
+Closed positions must be based on:
+
+`status = closed`
+
+and realized P/L must come from persisted authoritative settlement data.
+
+---
+
+# 13. ACCOUNTING INTEGRITY
+
+For every financial mutation, verify the expected accounting trail.
+
+Check:
+
+- capital allocation
+- trade reservation
+- trade release
+- trade profit
+- trade loss
+- withdrawal
+- refund
+- reversal
+- adjustment
+- operation allocation
+- operation return
+- operation loss
+
+Do not allow silent balance changes.
+
+Every financial mutation must have an auditable source.
+
+Verify wallet transactions and accounting events reconcile with the resulting balances.
+
+---
+
+# 14. UNDER_REVIEW SECURITY REGRESSION TESTS
+
+Create/extend automated tests proving an UNDER_REVIEW user cannot:
+
+- trade
+- close positions
+- transfer
+- deposit
+- withdraw
+- adjust balances
+- adjust P/L
+- override portfolio
+- create simulated operations
+- modify simulated operations
+- settle simulated operations
+- execute arbitrary financial mutations
+
+Each must fail server-side with the existing authorization error model.
+
+Verify that hiding buttons in the UI is NOT the security mechanism.
+
+---
+
+# 15. CROSS-USER ISOLATION
+
+Create two test users.
+
+User A must never be able to access:
+
+- User B wallet
+- User B portfolio
+- User B orders
+- User B positions
+- User B transactions
+- User B accounting events
+- User B notifications
+- User B operations
+
+User A must not be able to:
+
+- close User B position
+- modify User B balance
+- modify User B P/L
+- approve User B account
+- access User B Admin detail
+
+Likewise, Admin customer-scoped queries must return only the selected customer.
+
+Test IDOR-style access paths explicitly.
+
+---
+
+# 16. ADMIN CUSTOMER LIST REFRESH
+
+After:
+
+- signup
+- approval
+- order
+- position creation
+- position close
+- balance change
+
+verify that Admin Customers and Customer Detail can refresh and display the latest authoritative state without stale cached data.
+
+Do not introduce aggressive polling.
+
+Use existing invalidation/account-update mechanisms where possible.
+
+---
+
+# 17. SIMULATED OPERATIONS SECURITY
+
+Preserve the existing simulated accounting engine.
+
+Verify lifecycle:
+
+PENDING
+→ ACTIVE
+→ COMPLETED
+→ SETTLED
+
+and cancellation/failure paths.
+
+Verify:
+
+- allocation event
+- return event
+- loss event
+- wallet synchronization
+- portfolio synchronization
+- ledger entries
+- notifications
+- audit records
+- idempotent settlement
+- locking
+
+UNDER_REVIEW customers must remain blocked.
+
+Simulated operations must remain clearly identified as simulated/internal accounting operations and must not be represented as genuine external brokerage or investment activity.
+
+---
+
+# 18. CONCURRENCY TESTS
+
+Add or complete tests for:
+
+- double order submission
+- double position close
+- concurrent position close
+- concurrent Admin approval
+- concurrent wallet provisioning
+- concurrent portfolio provisioning
+- duplicate accounting settlement
+- duplicate balance adjustment
+
+Expected behavior:
+
+- one valid mutation
+- safe rejection of duplicates
+- no double settlement
+- no duplicate wallet/portfolio
+- no balance corruption
+
+Use database transactions, row locking, unique constraints, and idempotency keys where appropriate.
+
+---
+
+# 19. PRODUCTION DATABASE SAFETY
+
+Inspect the production database state.
+
+If production database is unavailable/frozen/not initialized:
+
+DO NOT:
+
+- delete records
+- merge financial records
+- reset production data
+- fabricate production verification
+- bypass constraints
+- claim production readiness
+
+Instead report:
+
+- exact blocker
+- affected migration/table
+- safe remediation
+- whether it requires manual operator action
+
+Never manipulate existing financial records just to satisfy a uniqueness test.
+
+---
+
+# 20. CLERK AUTHENTICATED BROWSER TEST
+
+Attempt the complete real browser lifecycle if the environment supports an authenticated Clerk session.
+
+Required sequence:
+
+1. Open Nova Trade.
+2. Create a fresh test account.
+3. Complete Clerk signup.
+4. Complete verification email interaction if available.
+5. Confirm user enters UNDER_REVIEW.
+6. Confirm review screen.
+7. Open Admin using authorized Admin session.
+8. Open Customers.
+9. Find the newly created customer.
+10. Filter UNDER_REVIEW.
+11. Open Customer Detail.
+12. Confirm Not Provisioned.
+13. Click Authorize Customer.
+14. Enter a real audit reason.
+15. Confirm authorization.
+16. Verify customer becomes ACTIVE.
+17. Verify wallet provisioned.
+18. Verify portfolio provisioned.
+19. Return to customer session.
+20. Verify review state disappears.
+21. Verify dashboard opens.
+22. Verify balances.
+23. Open trading.
+24. Execute BUY/LONG.
+25. Verify order.
+26. Verify position.
+27. Verify Admin sees order and position.
+28. Verify live unrealized P/L.
+29. Close position.
+30. Verify persisted realized P/L.
+31. Verify balance.
+32. Verify wallet transaction.
+33. Verify accounting event.
+34. Verify Admin Customer Detail.
+35. Verify Trade History.
+36. Verify customer dashboard.
+37. Repeat with SHORT where practical.
+38. Test wrong-direction market behavior.
+39. Test profitable direction behavior.
+40. Test second user isolation.
+
+If Clerk email verification or authenticated browser interaction is impossible from the environment, DO NOT fake the result.
+
+Instead produce a precise manual release checklist containing exactly what the operator must click and what result must be observed.
+
+---
+
+# 21. DO NOT MARK MANUAL TESTS AS PASSED
+
+Use three states:
+
+PASS
+BLOCKED — requires manual Clerk interaction
+FAIL
+
+Never convert BLOCKED into PASS.
+
+Never claim:
+
+"Production Ready"
+
+until all release-critical checks are either:
+
+- automated PASS, or
+- explicitly completed by the operator through the manual Clerk lifecycle.
+
+---
+
+# 22. PRODUCTION CONFIGURATION AUDIT
+
+Check required environment configuration without exposing secret values.
+
+Verify:
+
+- DATABASE_URL
+- Clerk configuration
+- session/auth configuration
+- application secrets
+- production NODE_ENV
+- production PORT
+- market-data configuration
+- RPC configuration if applicable
+- email configuration
+- notification configuration
+
+Report only:
+
+PRESENT
+MISSING
+UNUSED
+INVALID
+
+Never print secret values.
+
+---
+
+# 23. FINAL REGRESSION
+
+Run:
+
+- API typecheck
+- frontend typecheck
+- API production build
+- frontend production build
+- lint
+- database/schema validation
+- relevant automated tests
+- authorization tests
+- accounting tests
+- trading tests
+- settlement tests
+- concurrency tests
+- cross-user isolation tests
+- git diff --check
+- workflow restart
+- API health
+- API readiness
+- browser smoke test
+- console error check
+
+Fix legitimate implementation defects discovered during this process.
+
+Do not weaken security checks merely to make tests pass.
+
+---
+
+# 24. FINAL REPORT
+
+At the end provide a release matrix:
+
+| Area | Status | Evidence / Blocker |
+|---|---|---|
+| Public Signup | | |
+| Clerk Verification | | |
+| UNDER_REVIEW | | |
+| Review Screen | | |
+| Admin Customer Discovery | | |
+| Admin Authorization | | |
+| Approval Reason | | |
+| MFA/RBAC | | |
+| Wallet Provisioning | | |
+| Portfolio Provisioning | | |
+| Dashboard | | |
+| LONG Trading | | |
+| SHORT Trading | | |
+| Unrealized P/L | | |
+| Realized P/L | | |
+| Loss Settlement | | |
+| Profit Settlement | | |
+| Admin Close | | |
+| Trade History | | |
+| Accounting Ledger | | |
+| Simulated Operations | | |
+| Cross-User Isolation | | |
+| Concurrency | | |
+| Production DB | | |
+| Production Secrets | | |
+| Authenticated Browser Lifecycle | | |
+| Final Production Readiness | | |
+
+For every BLOCKED item, explain exactly what manual action is required.
+
+For every FAIL item, fix it if safely possible, then rerun the relevant test.
+
+For every PASS item, provide concrete evidence.
+
+## Final requirement
+
+Do not stop at "audit complete."
+
+Implement missing safe fixes, run the complete automated regression suite, perform every available authenticated browser test, and leave Nova Trade in the strongest release-ready state possible.
+
+Do not fabricate Clerk verification, financial outcomes, production database state, or browser test results.
+
+Do not force trading losses.
+
+Market direction must naturally determine trading P/L:
+
+LONG:
+- market down = loss
+- market up = profit
+
+SHORT:
+- market up = loss
+- market down = profit
+
+All authoritative P/L and settlement must remain server-side, atomic, auditable, and persisted.
+
+### What you should do after Replit finishes
+
+If Replit says **“Blocked — Clerk interaction required”**, that's expected. The remaining test is essentially your real-world release test:
+
+**Sign up → verify email → UNDER_REVIEW → Admin approve → ACTIVE → trade → price moves → close → verify P/L/balance/ledger/Admin.**
+
+The important part is that Replit **must not claim that lifecycle passed unless it actually performed it**.

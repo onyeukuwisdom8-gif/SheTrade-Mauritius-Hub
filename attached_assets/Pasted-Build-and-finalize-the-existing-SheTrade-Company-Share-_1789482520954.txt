@@ -1,0 +1,852 @@
+Build and finalize the existing **SheTrade Company Share** application into a complete, production-ready website.
+
+IMPORTANT:
+
+* Do NOT rebuild from scratch.
+* Preserve the existing architecture, branding, authentication, database, and working functionality.
+* Fix underlying problems rather than hiding them.
+* Do NOT fabricate real financial transactions, balances, profits, losses, executions, or market results.
+* Do NOT secretly manipulate real users' trading outcomes.
+* Any administrator-controlled price/outcome functionality must be explicitly implemented as a **Simulation / Demo / Test Scenario** and clearly labelled to users.
+* Real-money/live trading must use authoritative market/execution data.
+
+The goal is to complete the entire platform and establish a reliable:
+
+ADMIN PANEL
+→ BACKEND
+→ DATABASE
+→ EVENT/SCHEDULE ENGINE
+→ FRONTEND
+→ USER DASHBOARD
+
+data flow.
+
+# 1. COMPLETE ADMIN CONTROL SYSTEM
+
+Audit the existing Admin Panel and identify every incomplete administrative page/action.
+
+Build or complete:
+
+* Admin Dashboard
+* User Management
+* User Detail
+* Customer Management
+* Account Management
+* Trading Management
+* Orders
+* Positions
+* Transactions
+* Simulation Management
+* Market/Asset Management
+* Notifications
+* Audit Logs
+* System Settings
+* Reports
+* Platform Statistics
+
+Every admin action must have:
+
+* Validation
+* Authorization
+* Confirmation where appropriate
+* Database persistence
+* Audit logging
+* Error handling
+* Success feedback
+* Frontend synchronization
+
+Do not create UI controls that have no functioning backend.
+
+# 2. ADMIN → FRONTEND REAL-TIME REFLECTION
+
+Implement a reliable event/data synchronization architecture.
+
+When an authorized admin changes a legitimate platform configuration, the change must propagate to the appropriate frontend automatically or through a controlled refresh.
+
+Support:
+
+Admin action
+→ database
+→ backend event/state
+→ API/WebSocket/SSE where appropriate
+→ frontend state
+→ user dashboard
+
+Examples:
+
+* Asset status changed
+* Trading session opened/closed
+* Simulation scenario started/stopped
+* Scenario price changed
+* Trading limits changed
+* System announcement created
+* User/account status changed
+* Order status changed
+* Platform configuration changed
+
+Do NOT rely solely on manually refreshing the browser.
+
+Use appropriate cache invalidation and real-time events.
+
+Avoid excessive polling.
+
+# 3. TRANSPARENT TRADING SIMULATION ENGINE
+
+Create/complete a dedicated **Simulation Engine** for demo/testing scenarios.
+
+An administrator should be able to configure:
+
+* Asset
+* Scenario name
+* Start time
+* End time
+* Initial simulated price
+* Target price/path
+* Direction: UP / DOWN / SIDEWAYS
+* Duration
+* Optional volatility parameters
+* Scenario status
+* Visibility
+* User/group scope where appropriate
+
+The system must calculate the simulated price deterministically according to the configured scenario.
+
+Example:
+
+Admin creates:
+
+"BTC Demo Downtrend"
+
+Start:
+10:00
+
+End:
+10:30
+
+Initial simulated price:
+$100
+
+Target:
+$80
+
+The simulation engine should generate the defined price path between those timestamps.
+
+The user should see the SAME simulated state.
+
+IMPORTANT:
+
+Clearly label the experience:
+
+"SIMULATION"
+
+or
+
+"DEMO MARKET"
+
+or
+
+"TEST SCENARIO"
+
+It must never be presented as genuine external market execution.
+
+# 4. REAL TRADING MUST REMAIN REAL
+
+If live trading exists:
+
+* Use authoritative market data.
+* Use authoritative execution/order data.
+* Never replace live prices with administrator-forced outcomes.
+* Never secretly alter user positions.
+* Never manufacture P/L.
+* Never modify completed financial records to match an admin scenario.
+
+Separate:
+
+LIVE MARKET
+
+from
+
+SIMULATION MARKET
+
+at the architecture and UI levels.
+
+# 5. USER DASHBOARD — BALANCE SECTION
+
+Improve the user dashboard so that directly underneath the main balance/account summary there is a clear trading performance section.
+
+Display:
+
+* Available Cash
+* Account Balance
+* Portfolio Value
+* Invested Amount
+* Unrealized Profit/Loss
+* Realized Profit/Loss
+* Total Profit/Loss
+* Today's P/L
+* Open Positions
+* Recent Trades
+
+Use authoritative database values.
+
+Never hard-code financial values.
+
+Never calculate financial balances from untrusted frontend state.
+
+# 6. USER TRADE RECORDS
+
+Under the balance dashboard, add a professional:
+
+"Recent Trades"
+
+section.
+
+Each record should display where applicable:
+
+* Asset
+* Buy/Sell
+* Quantity
+* Entry Price
+* Exit Price
+* Current Price
+* Trade Status
+* Open Time
+* Close Time
+* Invested Amount
+* Profit/Loss
+* Profit/Loss %
+* Simulation/Live indicator
+
+Example:
+
+ETH/USD
+BUY
+Quantity: 2.00
+Entry: $2,500
+Current: $2,650
+P/L: +$300
++6.00%
+LIVE
+
+For a simulation:
+
+ETH/USD
+BUY
+Quantity: 2.00
+Entry: $2,500
+Simulated Current: $2,650
+P/L: +$300
++6.00%
+SIMULATION
+
+Make the distinction impossible to miss.
+
+# 7. PROFIT AND LOSS ENGINE
+
+Implement a centralized P/L calculation service.
+
+For open positions:
+
+Unrealized P/L = position quantity × (current price - average entry price)
+
+Apply correct logic for:
+
+* Long positions
+* Short positions, if supported
+* Partial fills
+* Partial closes
+* Multiple entries
+* Multiple exits
+* Fees
+* Commissions
+* Currency conversion where applicable
+
+For completed trades:
+
+Calculate realized P/L from authoritative execution records.
+
+Do not calculate financial truth independently in multiple frontend components.
+
+Create a single authoritative backend calculation/data source.
+
+# 8. TRADE HISTORY
+
+Build/complete:
+
+* Trade History page
+* Open Positions page
+* Order History page
+* Trade Detail page
+
+Support:
+
+* Search
+* Filtering
+* Date range
+* Asset
+* Buy/Sell
+* Status
+* Live/Simulation
+* Profit/Loss
+
+Include pagination where necessary.
+
+# 9. SIMULATION HISTORY
+
+Create a separate Simulation History page.
+
+Users should be able to see:
+
+* Scenario
+* Asset
+* Start time
+* End time
+* Starting price
+* Ending price
+* Simulated P/L
+* Scenario status
+
+Clearly mark all records as simulation/demo.
+
+Admins should be able to review scenario history.
+
+Do not mix simulation results with real financial transaction history.
+
+# 10. ADMIN SCENARIO CONTROL
+
+Build a complete scenario management interface.
+
+Admin can:
+
+* Create scenario
+* Preview scenario
+* Schedule scenario
+* Start scenario
+* Pause scenario
+* Resume scenario
+* Stop scenario
+* Edit future scenario
+* Duplicate scenario
+* View scenario history
+
+Once a scenario is active, expose its current state through the backend.
+
+Do not allow arbitrary frontend-only manipulation.
+
+# 11. SCHEDULE ENGINE
+
+Implement reliable scheduling.
+
+Each scenario must have:
+
+* Start timestamp
+* End timestamp
+* Time zone handling
+* Status
+* Created timestamp
+* Updated timestamp
+
+Handle:
+
+* Future scenario
+* Active scenario
+* Completed scenario
+* Cancelled scenario
+
+Prevent duplicate execution when workers restart.
+
+Make scheduling idempotent.
+
+# 12. REAL-TIME FRONTEND UPDATES
+
+Where appropriate, use:
+
+* WebSockets
+* Server-Sent Events
+* Or another reliable existing real-time mechanism.
+
+When a simulation starts:
+
+Admin:
+START
+
+User frontend:
+automatically receives:
+
+SCENARIO ACTIVE
+
+and updates:
+
+* simulated price
+* chart
+* position
+* P/L
+* trade status
+
+When the scenario ends:
+
+The frontend receives the completed state.
+
+Do not trust client-side timers as the authoritative source.
+
+The server must remain authoritative.
+
+# 13. CHARTS
+
+Build/complete professional trading charts.
+
+For simulation mode, display:
+
+* Price timeline
+* Entry marker
+* Exit marker
+* Current simulated price
+* P/L
+* Scenario start/end
+* SIMULATION indicator
+
+For live mode, display authoritative market data.
+
+Never make simulated data appear to be live market data.
+
+# 14. NOTIFICATIONS
+
+Implement notifications for relevant events:
+
+* Scenario started
+* Scenario completed
+* Order submitted
+* Order filled
+* Order cancelled
+* Position opened
+* Position closed
+* Important account events
+
+Respect the application's existing notification architecture.
+
+# 15. ADMIN AUDIT LOG
+
+Every sensitive administrative action must create an audit event.
+
+Record:
+
+* Admin identity
+* Action
+* Target
+* Timestamp
+* Previous state where appropriate
+* New state where appropriate
+* IP/device metadata if already supported and appropriate
+
+Never log secrets, passwords, tokens, or sensitive credentials.
+
+Audit logs must be immutable to ordinary administrators.
+
+# 16. USER/ADMIN DATA CONSISTENCY
+
+Ensure the following use the same authoritative records:
+
+Admin Users
+Admin Customers
+User Profile
+User Account
+Dashboard
+Portfolio
+Trades
+Orders
+Transactions
+
+Fix stale data and cache inconsistencies.
+
+A newly registered user must appear in the Admin Panel.
+
+An authorized admin update must appear on the user-facing interface when that update is intended to be user-visible.
+
+# 17. REGISTRATION FIX
+
+Audit:
+
+Registration
+→ authentication
+→ `/registration/pending`
+→ JIT provisioning
+→ `profiles`
+→ account/customer creation
+→ Admin Panel.
+
+Ensure no legitimate registered users disappear from administration.
+
+Prevent:
+
+* Orphan users
+* Duplicate profiles
+* Duplicate accounts
+* Failed JIT provisioning
+* Silent registration errors
+
+Test with controlled test accounts.
+
+# 18. BALANCE CONSISTENCY
+
+Audit every balance source.
+
+Ensure:
+
+# Dashboard balance
+
+# Account balance
+
+authoritative available cash
+
+where those values represent the same financial concept.
+
+Trade Portal must not display zero because of:
+
+* Wrong account ID
+* Wrong user ID
+* Wrong API field
+* Stale cache
+* Null fallback
+* Incorrect state
+* Decimal conversion
+* Race condition
+* Mock data
+
+Never hard-code a balance.
+
+# 19. COMPLETE ALL MISSING PAGES
+
+Inventory every route.
+
+For every missing/unfinished page, complete it using the existing design system.
+
+At minimum verify:
+
+* Landing/Home
+* Login
+* Registration
+* Dashboard
+* Profile
+* Settings
+* Security
+* Trade Portal
+* Portfolio
+* Positions
+* Orders
+* Trade History
+* Transactions
+* Account
+* Notifications
+* Help/Support if part of the existing product
+* Admin Dashboard
+* Admin Users
+* Admin Customers
+* Admin User Detail
+* Admin Trading
+* Admin Simulation
+* Admin Transactions
+* Admin Audit Logs
+* Admin Settings
+
+Only create pages that fit the existing product architecture.
+
+# 20. API COMPLETION
+
+Inventory every frontend API request.
+
+Verify:
+
+* Endpoint exists
+* Correct method
+* Correct parameters
+* Authentication
+* Authorization
+* Validation
+* Database access
+* Response schema
+* Error handling
+
+Fix frontend/backend mismatches.
+
+# 21. DATABASE INTEGRITY
+
+Verify relationships between:
+
+Users
+Profiles
+Accounts
+Balances
+Portfolios
+Positions
+Orders
+Trades
+Transactions
+Simulation Scenarios
+Simulation Events
+Audit Logs
+Notifications
+
+Use proper foreign keys and constraints where already supported by the architecture.
+
+Do not delete existing production records.
+
+Do not modify genuine financial history simply to make UI tests pass.
+
+# 22. SECURITY
+
+Perform a complete security audit.
+
+Verify:
+
+* Authentication
+* RBAC
+* Admin authorization
+* User ownership
+* IDOR prevention
+* Input validation
+* API authorization
+* Session security
+* Secure cookies
+* Rate limiting where appropriate
+* Secret handling
+* Audit logging
+
+An ordinary user must NEVER be able to:
+
+* Create an admin scenario
+* Change another user's account
+* Change financial records
+* Modify P/L
+* Modify balances
+* Access another user's trades
+* Access admin APIs
+
+# 23. MOBILE RESPONSIVENESS
+
+Test all major user and admin pages on mobile.
+
+Fix:
+
+* Overflow
+* Tables
+* Charts
+* Navigation
+* Forms
+* Modals
+* Cards
+* Trade interface
+* Admin controls
+
+# 24. PERFORMANCE
+
+Check:
+
+* Excessive API requests
+* Excessive polling
+* N+1 queries
+* Slow database queries
+* Large frontend payloads
+* Memory leaks
+* Unnecessary re-renders
+
+Optimize without compromising correctness.
+
+# 25. ERROR STATES
+
+Every important operation must support:
+
+LOADING
+SUCCESS
+EMPTY
+ERROR
+
+Never leave users with:
+
+* Blank screen
+* Infinite spinner
+* Raw exception
+* Database stack trace
+* Broken page
+
+# 26. PRODUCTION CONFIGURATION
+
+Audit:
+
+* Environment variables
+* Production database
+* API URLs
+* CORS
+* Webhooks
+* Authentication configuration
+* Third-party services
+* Production build
+* Health checks
+
+Never expose secret values.
+
+Report only:
+
+VARIABLE = PRESENT/MISSING/UNUSED
+
+# 27. TESTING
+
+Run:
+
+* TypeScript
+* ESLint
+* Unit tests
+* Integration tests
+* API tests
+* Authentication tests
+* Database tests
+* Security tests
+* Production build
+* End-to-end tests
+* `git diff --check`
+
+Add regression tests for:
+
+1. New user appears in Admin Panel.
+2. Trade Portal receives authoritative balance.
+3. Admin simulation is persisted.
+4. Scheduled simulation starts correctly.
+5. Simulation state reaches frontend.
+6. User sees simulation indicator.
+7. Simulation P/L is calculated correctly.
+8. Live trading cannot be silently replaced by simulation data.
+9. Unauthorized users cannot control simulations.
+10. Audit logs are generated.
+
+# 28. END-TO-END TEST
+
+Test:
+
+NEW USER
+→ REGISTER
+→ LOGIN
+→ PROFILE
+→ DASHBOARD
+→ BALANCE
+→ TRADE PORTAL
+→ SIMULATION/TRADE
+→ PORTFOLIO
+→ TRADE HISTORY
+→ LOGOUT
+
+Then:
+
+ADMIN
+→ LOGIN
+→ ADMIN DASHBOARD
+→ USERS
+→ CUSTOMER
+→ TRADING
+→ CREATE SIMULATION
+→ SCHEDULE
+→ START
+→ FRONTEND UPDATE
+→ USER DASHBOARD
+→ SIMULATION P/L
+→ AUDIT LOG
+
+Verify the entire chain.
+
+# 29. FINAL PRODUCTION CLEANUP
+
+Search the project for:
+
+* TODO
+* FIXME
+* Placeholder
+* Mock data
+* Fake balance
+* Fake transaction
+* Demo data accidentally exposed to production
+* localhost
+* Debug mode
+* Console errors
+* Broken routes
+* Dead buttons
+* Unused production configuration
+* Obsolete APIs
+
+Fix anything that genuinely affects production.
+
+# 30. FINAL REPORT
+
+Return:
+
+## ROOT CAUSES
+
+Every major issue discovered.
+
+## FIXES
+
+Every major correction.
+
+## ADMIN → FRONTEND
+
+Explain exactly how administrator-controlled legitimate configuration now propagates to the frontend.
+
+## SIMULATION
+
+Explain the simulation architecture and confirm it is clearly separated from live trading.
+
+## USER DASHBOARD
+
+List all new/finished balance, trade, profit/loss, and history functionality.
+
+## PAGES COMPLETED
+
+List every completed page.
+
+## APIs
+
+List important API fixes.
+
+## DATABASE
+
+List important database corrections.
+
+## SECURITY
+
+List security fixes.
+
+## TEST RESULTS
+
+Provide exact pass/fail results for every test.
+
+## REMAINING ISSUES
+
+List genuine unresolved issues, categorized as:
+
+BLOCKER
+HIGH
+MEDIUM
+LOW
+
+## FINAL STATUS
+
+Return:
+
+READY FOR PRODUCTION
+
+only if the complete application has actually passed the required tests.
+
+Otherwise return:
+
+NOT READY — BLOCKERS REMAIN
+
+and identify the exact blockers.
+
+FINAL RULE:
+
+Build the application completely, but maintain a strict separation between:
+
+LIVE/REAL MARKET DATA
+
+and
+
+ADMIN-CONTROLLED SIMULATION/DEMO DATA.
+
+Never represent administrator-created simulated outcomes as genuine market results or genuine financial performance.

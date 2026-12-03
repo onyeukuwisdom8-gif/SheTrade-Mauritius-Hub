@@ -1,0 +1,748 @@
+NOVA TRADE — FINAL PRODUCTION READINESS + LIVE VALIDATION
+
+Continue from the current implementation. Do NOT rebuild working features, weaken security, bypass authentication/MFA, use the development database as a substitute for production, or claim production readiness while the production database remains frozen.
+
+The latest accounting correction is already implemented and verified:
+
+- Approved deposits create CAPITAL_ALLOCATION ledger events.
+- Approved withdrawals create signed WITHDRAWAL debit ledger events.
+- Request IDs are used as idempotency keys.
+- Ledger events, portfolio updates, wallet synchronization, wallet transactions, and request status updates are transactional.
+- Withdrawal wallet transactions use negative signed amounts while retaining debit metadata.
+- Release smoke: 22/22 passed.
+- Automated tests: 5/5 passed.
+- API/frontend typechecks passed.
+- API/frontend builds passed.
+- git diff --check passed.
+
+Now finish the remaining production-readiness work.
+
+==================================================
+1. PRODUCTION DATABASE — RESOLVE THE REAL BLOCKER
+==================================================
+
+First inspect the current Replit deployment/database configuration.
+
+Determine exactly why the production database is frozen.
+
+Do NOT:
+- bypass the production database
+- silently use the development database
+- copy development data into production without authorization
+- delete existing production data
+- reset production
+- disable security checks
+- hard-code credentials
+- expose secrets
+- invent production data
+
+Use the correct Replit-supported workflow to enable/initialize the production database.
+
+If Replit requires a manual UI action that the agent cannot perform, clearly identify the exact action required and stop only that portion.
+
+Once production DB access is legitimately available:
+
+- verify DATABASE_URL resolves to the intended production database
+- verify migrations/schema
+- verify required tables
+- verify indexes
+- verify constraints
+- verify RLS/access policies where applicable
+- verify accounting tables
+- verify wallets
+- verify portfolios
+- verify orders/trades/positions
+- verify deposit/withdrawal tables
+- verify audit tables
+- verify notification tables
+
+Do not perform destructive migrations.
+
+==================================================
+2. PRODUCTION CONFIGURATION
+==================================================
+
+Audit production configuration by secret NAME ONLY.
+
+Never print secret values.
+
+Verify the required production configuration for:
+
+- DATABASE_URL
+- SESSION_SECRET
+- MFA_ENCRYPTION_KEY
+- Clerk production authentication configuration
+- required market-data/RPC configuration
+- required liquidity/provider configuration
+- any required transactional email configuration
+
+For every missing configuration item:
+
+- identify the secret/configuration name
+- explain what functionality depends on it
+- do not fabricate a value
+
+Email functionality must fail closed if the provider is unavailable.
+
+==================================================
+3. CLERK PRODUCTION AUTHENTICATION
+==================================================
+
+Verify the real production Clerk authentication flow.
+
+Preserve:
+
+- Clerk authentication
+- authenticated sessions
+- email verification
+- server-side authorization
+- SUPER_ADMIN authorization
+- recent verified MFA for sensitive Admin operations
+
+Do NOT replace Clerk with mock authentication.
+
+Do NOT create public Admin identities.
+
+Do NOT expose Admin APIs publicly.
+
+Do NOT disable MFA simply to make tests pass.
+
+==================================================
+4. ADMIN MFA PRE-FLIGHT
+==================================================
+
+Preserve and verify:
+
+GET /api/nova/admin-preflight
+
+It must verify:
+
+1. authenticated Clerk session
+2. Admin profile/role
+3. recent verified second factor
+
+Admin data fan-out must NOT begin until preflight succeeds.
+
+If MFA is missing:
+
+- return the appropriate protected response
+- show one clear Admin MFA-required state
+- do not start customer/deposit/withdrawal/operations/settings data requests
+
+Verify refresh/reload behavior as well.
+
+==================================================
+5. CUSTOMER SIGNUP FLOW
+==================================================
+
+Validate the complete production customer lifecycle:
+
+Public visitor
+→ Sign Up
+→ Clerk account
+→ email verification
+→ UNDER_REVIEW
+→ no wallet/portfolio yet
+→ restricted dashboard
+
+A newly registered user must NOT automatically receive financial access.
+
+Verify that UNDER_REVIEW users cannot:
+
+- trade
+- close positions
+- deposit
+- withdraw
+- transfer funds
+- mutate financial records
+- access dashboard valuation data
+- access another user's information
+- manipulate balances through indirect endpoints
+
+Server-side authorization must remain authoritative.
+
+==================================================
+6. ADMIN CUSTOMER AUTHORIZATION
+==================================================
+
+Validate the complete Admin workflow:
+
+Admin login
+→ MFA
+→ Admin preflight
+→ Customers
+→ Under Review
+→ Customer Detail
+→ Authorize Customer
+→ mandatory reason
+→ atomic provisioning
+→ ACTIVE
+
+Authorization must:
+
+- require authenticated Admin
+- require SUPER_ADMIN where applicable
+- require recent verified MFA
+- require a non-empty reason
+- be concurrency-safe
+- be idempotent
+- create exactly one canonical wallet
+- create exactly one canonical portfolio
+- record the authorization audit event
+- notify the customer
+
+Do not create duplicate wallets or portfolios.
+
+==================================================
+7. ACCOUNT-EVENTS / LIVE STATUS TRANSITION
+==================================================
+
+Verify the existing authenticated account-events SSE flow.
+
+After Admin authorization:
+
+UNDER_REVIEW customer should receive the ACTIVE transition without requiring a 5-second polling loop.
+
+Verify:
+
+- connection authentication
+- correct user scoping
+- event delivery
+- reconnect behavior
+- refresh behavior
+- no cross-user event leakage
+
+==================================================
+8. CUSTOMER DASHBOARD
+==================================================
+
+For ACTIVE users verify:
+
+- Cash Balance
+- Available Balance
+- Trading Balance
+- Total Balance
+- Equity
+- Buying Power
+- Reserved Funds
+- Realized P/L
+- Unrealized P/L
+- Total P/L
+
+All financial values must come from authoritative server-side data.
+
+Do not use arbitrary client-calculated balances as authoritative values.
+
+Canonical portfolio and wallet selection must remain deterministic.
+
+==================================================
+9. LONG TRADING
+==================================================
+
+Validate the complete LONG lifecycle:
+
+BUY / LONG
+→ reserve available cash
+→ create/open position
+→ market moves
+→ unrealized P/L changes
+→ SELL LONG
+→ atomic settlement
+→ realized P/L
+→ release/resettle funds
+→ history/accounting update
+
+Long valuation must use the authoritative BID.
+
+Long P/L:
+
+(Current Bid - Entry Price) × Quantity
+
+Do not force profitable or losing outcomes.
+
+Market movement must determine the result.
+
+==================================================
+10. SHORT TRADING
+==================================================
+
+Validate:
+
+SELL / SHORT
+→ reserve required margin/funds
+→ create/open short
+→ market moves
+→ unrealized P/L changes
+→ BUY SHORT TO COVER
+→ atomic settlement
+→ realized P/L
+→ release/resettle funds
+→ history/accounting update
+
+Short valuation must use the authoritative ASK.
+
+Short P/L:
+
+(Entry Price - Current Ask) × Quantity
+
+Wrong-direction market movement may naturally produce a loss.
+
+Do NOT introduce hidden logic that intentionally makes real users lose money.
+
+==================================================
+11. TRADE ACCOUNTING
+==================================================
+
+Verify all trade accounting events.
+
+Expected event types include:
+
+TRADE_RESERVATION
+TRADE_RELEASE
+TRADE_PROFIT
+TRADE_LOSS
+
+Verify:
+
+- correct signed amounts
+- correct user ownership
+- correct position/order references
+- correct idempotency
+- atomic settlement
+- no double settlement
+- no duplicate ledger entries
+- no balance drift
+
+Persisted positions.pnl remains authoritative for closed-position P/L.
+
+==================================================
+12. DEPOSIT ACCOUNTING
+==================================================
+
+Verify the already implemented deposit correction.
+
+Approved deposit:
+
+deposit request
+→ approval
+→ portfolio balance update
+→ canonical wallet synchronization
+→ wallet transaction
+→ CAPITAL_ALLOCATION ledger event
+→ request status update
+
+All must occur transactionally.
+
+Request ID must be the idempotency key.
+
+Repeated approval/retry must NOT double-credit the customer.
+
+==================================================
+13. WITHDRAWAL ACCOUNTING
+==================================================
+
+Verify:
+
+withdrawal request
+→ approval
+→ sufficient balance validation
+→ portfolio debit
+→ wallet synchronization
+→ negative signed wallet transaction
+→ WITHDRAWAL ledger event
+→ request status update
+
+All must be transactional.
+
+Request ID must provide idempotency.
+
+Repeated approval/retry must NOT double-debit the customer.
+
+Reject insufficient funds safely.
+
+==================================================
+14. BALANCE ADJUSTMENTS
+==================================================
+
+Verify Admin balance adjustments.
+
+They must:
+
+- require proper Admin authorization
+- require MFA where applicable
+- use fixed eight-decimal arithmetic
+- atomically update canonical portfolio
+- synchronize canonical wallet
+- create adjustment history
+- create wallet transaction
+- create accounting event
+- create audit activity
+- notify the customer where applicable
+
+Manual corrections must remain auditable.
+
+Do not silently mutate balances.
+
+==================================================
+15. SIMULATED OPERATIONS
+==================================================
+
+Preserve the existing simulated operations architecture.
+
+Lifecycle:
+
+PENDING
+→ ACTIVE
+→ COMPLETED
+→ SETTLED
+
+Alternative terminal states:
+
+CANCELLED
+FAILED
+
+Verify:
+
+- operation locking
+- per-user locking
+- idempotent settlement
+- accounting events
+- wallet synchronization
+- portfolio synchronization
+- audit trail
+- Admin authorization
+- customer scoping
+
+Clearly label simulated/internal operations.
+
+Do not represent simulated operations as real external investments, deposits, brokerage activity, or guaranteed returns.
+
+==================================================
+16. TWO-USER ISOLATION TEST
+==================================================
+
+Create two legitimate test users only if the existing test infrastructure permits it.
+
+Verify:
+
+User A cannot access:
+
+- User B profile
+- User B wallet
+- User B portfolio
+- User B balances
+- User B orders
+- User B positions
+- User B deposits
+- User B withdrawals
+- User B notifications
+- User B accounting events
+- User B operations
+
+Test both:
+
+- frontend routes
+- direct API requests
+
+Do not use public Admin access to make these tests pass.
+
+==================================================
+17. ADMIN CUSTOMER SCOPING
+==================================================
+
+Verify Admin customer detail is customer-scoped.
+
+The aggregate customer detail RPC/API must only return data for the requested customer and must enforce Admin authorization server-side.
+
+Verify:
+
+- no cross-customer leakage
+- no stale previous-customer data after switching
+- correct loading state
+- correct empty state
+- correct Not Provisioned state
+- correct Under Review state
+- correct ACTIVE state
+
+==================================================
+18. PUBLIC ACCESS SECURITY
+==================================================
+
+Public visitors should only have access to intended public functionality:
+
+- landing page
+- marketing pages
+- Login
+- Sign Up
+- global synthetic/public market information
+
+Do not expose:
+
+- Dashboard
+- Admin Panel
+- customer financial information
+- wallets
+- portfolios
+- trades
+- deposits
+- withdrawals
+- accounting events
+- Admin RPCs
+
+Unauthenticated requests to protected endpoints must receive the correct protected response.
+
+The public market stream must remain limited to global market data.
+
+==================================================
+19. SECURITY REGRESSION SEARCH
+==================================================
+
+Search the entire repository for dangerous temporary bypasses or legacy public-access code.
+
+Search for:
+
+nova-public-admin
+skipAuth
+disableAuth
+disableMFA
+bypassAuth
+bypassMFA
+publicAdmin
+anonymousAdmin
+mockAdmin
+testAdmin
+hardcodedAdmin
+adminPassword
+temporaryAdmin
+allowAnonymous
+is_admin
+role === "ADMIN"
+role == "ADMIN"
+
+Review every relevant result.
+
+Do not remove legitimate authorization checks merely because a string appears in code.
+
+Confirm there is no production path that bypasses:
+
+- Clerk authentication
+- server-side authorization
+- Admin MFA
+- customer scoping
+- accounting authorization
+
+==================================================
+20. IDEMPOTENCY / CONCURRENCY TESTING
+==================================================
+
+Test concurrent/repeated calls for:
+
+- customer authorization
+- deposit approval
+- withdrawal approval
+- trade open
+- trade close
+- Admin balance adjustment
+- simulated operation settlement
+
+Expected result:
+
+Exactly one valid financial mutation.
+
+No double-credit.
+
+No double-debit.
+
+No duplicate wallet.
+
+No duplicate portfolio.
+
+No duplicate settlement.
+
+No inconsistent ledger state.
+
+==================================================
+21. ACCOUNTING RECONCILIATION
+==================================================
+
+Build/run a non-destructive reconciliation check.
+
+Compare:
+
+Portfolio balances
+Wallet balances
+Wallet transaction ledger
+Accounting events
+Deposit/withdrawal records
+Trade settlements
+Position P/L
+Balance adjustments
+
+Identify any unexplained differences.
+
+Do not automatically "fix" unexplained production discrepancies.
+
+Report them for review.
+
+==================================================
+22. BROWSER VALIDATION
+==================================================
+
+Once the production environment is genuinely available, perform live browser validation.
+
+Validate:
+
+A. Public landing
+B. Sign Up
+C. Email verification
+D. UNDER_REVIEW
+E. Admin login
+F. Admin MFA
+G. Admin Customers
+H. Customer authorization
+I. Customer receives ACTIVE transition
+J. Customer dashboard
+K. LONG trade
+L. SHORT trade
+M. LONG close
+N. SHORT cover
+O. Trade history
+P. Deposit request
+Q. Deposit approval
+R. Withdrawal request
+S. Withdrawal approval
+T. Notifications
+U. Accounting/history
+V. Two-user isolation
+W. Logout/login/reload persistence
+
+Use only legitimate test accounts and test transactions.
+
+Do not perform destructive actions against real customer funds.
+
+==================================================
+23. LOGOUT / LOGIN / SESSION PERSISTENCE
+==================================================
+
+Verify:
+
+- logout destroys the authenticated application session
+- protected pages cannot be accessed after logout
+- login restores the correct user's account
+- reload keeps the correct authenticated user
+- switching users does not retain stale financial/customer state
+- browser back navigation does not expose protected cached data
+
+==================================================
+24. ERROR HANDLING
+==================================================
+
+Verify that expected failures produce useful messages.
+
+Examples:
+
+ACCOUNT_UNDER_REVIEW
+ADMIN_MFA_REQUIRED
+UNAUTHENTICATED
+FORBIDDEN
+INSUFFICIENT_FUNDS
+ALREADY_SETTLED
+DUPLICATE_REQUEST
+PRODUCTION_DATABASE_UNAVAILABLE
+
+No sensitive information should be leaked.
+
+No raw database errors should be exposed to customers.
+
+==================================================
+25. TEST SUITE
+==================================================
+
+Run all existing:
+
+- release smoke tests
+- unit tests
+- integration tests
+- API typecheck
+- frontend typecheck
+- API build
+- frontend build
+- lint
+- Prisma/schema validation
+- git diff --check
+
+Add tests only where a real uncovered regression exists.
+
+Do not weaken existing tests.
+
+==================================================
+26. PRODUCTION DEPLOYMENT CHECK
+==================================================
+
+Only after the production database is genuinely enabled and authentication/configuration is valid:
+
+- create the production build
+- verify health endpoint
+- verify readiness
+- verify migrations
+- verify runtime startup
+- inspect deployment logs
+- verify there are no persistent database lookup failures
+- verify no authentication/MFA regression
+- verify no public Admin access
+
+Do not publish if critical security or database blockers remain.
+
+==================================================
+27. FINAL STATUS
+==================================================
+
+At the end provide an exact release matrix:
+
+AREA | STATUS | EVIDENCE | BLOCKER
+
+Include:
+
+- Production DB
+- Production secrets/config
+- Clerk authentication
+- Admin MFA
+- Admin preflight
+- Customer signup
+- Email verification
+- UNDER_REVIEW
+- Admin authorization
+- Wallet provisioning
+- Portfolio provisioning
+- Customer dashboard
+- LONG trading
+- SHORT trading
+- LONG close
+- SHORT cover
+- Deposit accounting
+- Withdrawal accounting
+- Balance adjustments
+- Simulated operations
+- Accounting reconciliation
+- Two-user isolation
+- Admin customer scoping
+- Public access security
+- Logout/login
+- Browser validation
+- Automated tests
+- Production deployment
+
+IMPORTANT:
+
+Do not report "production ready" unless the production database is actually available and the critical authenticated browser flows have been validated.
+
+If a remaining blocker requires a manual Replit UI action, state exactly:
+
+1. What is blocked
+2. Why it is blocked
+3. Exact manual action required
+4. What validation can resume afterward
+
+Do not fabricate successful production testing.
+
+The goal is to leave Nova Trade with a secure, server-authoritative, auditable, idempotent trading and accounting system whose production status is based on real evidence rather than assumptions.
