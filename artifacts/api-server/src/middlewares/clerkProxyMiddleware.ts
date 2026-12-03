@@ -18,6 +18,24 @@ export function clerkProxyMiddleware(): RequestHandler {
       const host = getClerkProxyHost(req) ?? "";
       proxyReq.setHeader("Clerk-Proxy-Url", `${req.headers["x-forwarded-proto"] || "https"}://${host}${CLERK_PROXY_PATH}`);
       proxyReq.setHeader("Clerk-Secret-Key", process.env.CLERK_SECRET_KEY!);
+      // Strip Cloudflare / forwarded headers before the request reaches
+      // Clerk. The Pages Function forwards the browser's headers (including
+      // Cloudflare's own cf-*, cdn-loop and x-forwarded-* headers) and
+      // Clerk's Cloudflare edge rejects the proxied request with
+      // "DNS points to prohibited IP" when they are present. The request
+      // must look like a direct one; only Clerk-Proxy-Url and
+      // Clerk-Secret-Key are needed.
+      for (const name of Object.keys(proxyReq.getHeaders())) {
+        const lower = name.toLowerCase();
+        if (
+          lower.startsWith("cf-") ||
+          lower.startsWith("x-forwarded-") ||
+          lower === "x-real-ip" ||
+          lower === "cdn-loop"
+        ) {
+          proxyReq.removeHeader(name);
+        }
+      }
     } },
   }) as RequestHandler;
 }
