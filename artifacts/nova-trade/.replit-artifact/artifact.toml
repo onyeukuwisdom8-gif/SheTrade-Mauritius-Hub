@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Nova Trade"
+description = "A polished forex trading platform with live market views, account options, authentication screens, and a full trading dashboard for retail and professional traders."
+version = "1.0.0"
+id = "artifacts/nova-trade"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24212
+
+[services.development]
+run = "pnpm --filter @workspace/nova-trade run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/nova-trade", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/nova-trade/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24212"
+BASE_PATH = "/"
