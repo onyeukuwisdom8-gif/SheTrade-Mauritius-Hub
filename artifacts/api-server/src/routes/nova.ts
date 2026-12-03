@@ -743,15 +743,15 @@ async function jit(userId: string, details?: { email?: string; firstName?: strin
       profile = await tx.select().from(schema.profiles).where(profileEmailEquals(email))
         .orderBy(asc(schema.profiles.createdAt), asc(schema.profiles.id)).limit(1);
       if (profile[0]) {
-        if (profile[0].userId && profile[0].userId !== normalizedUserId) {
-          throw new NovaRpcError("This email is already linked to another authenticated account.", 409);
-        }
+        // Migration: this email belongs to an existing profile created under
+        // the previous login system. The email comes from a verified Clerk
+        // session, so link that profile to this sign-in instead of rejecting
+        // it — the user recovers their existing account.
         await tx.update(schema.profiles).set({
           userId: normalizedUserId,
           email,
-          status: isPrimaryAdmin ? "ACTIVE" : "UNDER_REVIEW",
-          ...(isPrimaryAdmin ? { role: "SUPER_ADMIN", isAdmin: true } : {}),
-        }).where(eq(schema.profiles.id, profile[0].id));
+          ...(isPrimaryAdmin ? { status: "ACTIVE", role: "SUPER_ADMIN", isAdmin: true } : {}),
+        }).where(eq(schema.profiles.id, profile[0].id)));
         profile = await tx.select().from(schema.profiles).where(eq(schema.profiles.id, profile[0].id)).limit(1);
       }
     }
