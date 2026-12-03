@@ -1,0 +1,16 @@
+- [Synthetic market disclosure](synthetic-market-disclosure.md) — generated chart data must retain a compact, visible disclosure even when styled as a live trading interface.
+- [Dashboard total balance](canonical-account-balance.md) — the Total Balance card reads the dedicated total balance; admin account adjustments keep balance columns synchronized.
+- [Admin customer identity](admin-customer-identity.md) — merged admin customer payloads must preserve the profile ID as the target user ID.
+- [Portfolio provisioning compatibility](portfolio-provisioning-compatibility.md) — application portfolio creation cannot assume the database has the declared user ID unique constraint.
+- [Trade margin accounting](trade-margin-accounting.md) — long and short positions reserve margin on open and release it with signed P&L on close.
+- [Database-backed market controls](user-specific-market-controls.md) — user-first chart controls and trade outcomes resolve from persisted settings, with global fallback and expiry.
+- [Centralized market stream](centralized-market-stream.md) — all price consumers and controlled settlement share one canonical server timeline per asset and scope.
+- [Country-derived display currency](country-derived-display-currency.md) — registration country authoritatively determines the persisted account denomination used across dashboard money displays.
+- [Clerk registration lifecycle](clerk-registration-lifecycle.md) — Clerk verification links profiles into UNDER_REVIEW; admin authorization alone activates and provisions the account.
+- [Dependency scan scope](dependency-scan-scope.md) — tracked legacy lockfiles are audited even when the active PNPM graph no longer uses them.
+- [Simulated accounting engine](simulated-accounting-engine.md) — system-generated operations settle through typed, idempotent events distinct from manual admin corrections.
+- [Development schema duplicates](development-schema-duplicates.md) — pre-existing duplicate financial records can block uniqueness migrations; never auto-merge them.
+- [Clerk pending identity binding](clerk-pending-identity-binding.md) — bind staged signup profiles with the verified Clerk identity before using the canonical profile ID for ownership.
+- [Protected Admin access](protected-admin-access.md) — the canonical Admin needs authenticated persisted Admin authorization; other Admins still require recent MFA.
+- [Secure profile availability](secure-profile-availability.md) — never render the authenticated dashboard until the canonical server profile is loaded or a retryable error is shown.
+- [Persistent stream latency](persistent-stream-latency.md) — long-lived SSE/WebSocket lifetimes can inflate HTTP p95; distinguish stream duration from slow handler time.
