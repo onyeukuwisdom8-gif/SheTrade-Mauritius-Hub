@@ -1,5 +1,6 @@
 // Proxies /api/* on the Pages site to the Railway backend so the
 // frontend can talk to the live API on the same origin.
+// It also carries /api/__clerk so Clerk sign-in works through the site.
 
 const BACKEND = "https://shetrade-mauritius-hub-production.up.railway.app";
 
