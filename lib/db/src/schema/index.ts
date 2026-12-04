@@ -1,4 +1,5 @@
-import { pgTable, text, boolean, numeric, timestamp, jsonb, integer, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, numeric, timestamp, jsonb, integer, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -109,7 +110,155 @@ export const accountingEvents = pgTable("accounting_events", {
   uniqueIndex("accounting_events_idempotency_key_unique").on(table.idempotencyKey),
 ]);
 
+/*
+ * MAMBA ROBOT — premium automated asset-trading feature.
+ *
+ * Honesty rule (do not weaken): no live execution provider is configured.
+ * Mamba trades are recorded as trade intents/requests with
+ * execution_status = "awaiting_live_execution_configuration". Opening price,
+ * closing price, result and pnl stay NULL until a real provider executes the
+ * trade. Never fabricate market prices or trade outcomes.
+ */
+export const mambaPackages = pgTable("mamba_packages", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull(),
+  description: text("description"),
+  priceUsd: numeric("price_usd", { precision: 24, scale: 2 }).notNull(),
+  durationDays: integer("duration_days").default(30).notNull(),
+  tradesPerDay: integer("trades_per_day").notNull(),
+  maxDailyVolumeUsd: numeric("max_daily_volume_usd", { precision: 24, scale: 2 }).notNull(),
+  assetCategories: jsonb("asset_categories").$type<string[]>().default([]).notNull(),
+  strategyAccessLevel: text("strategy_access_level").default("starter").notNull(),
+  riskFeatures: jsonb("risk_features").$type<string[]>().default([]).notNull(),
+  tradeHistoryDays: integer("trade_history_days").default(30).notNull(),
+  priorityExecution: text("priority_execution").default("standard").notNull(),
+  features: jsonb("features").$type<string[]>().default([]).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  isArchived: boolean("is_archived").default(false).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("mamba_packages_slug_unique").on(table.slug),
+  uniqueIndex("mamba_packages_name_unique").on(table.name),
+]);
+export const mambaSubscriptions = pgTable("mamba_subscriptions", {
+  ...common,
+  packageId: text("package_id").notNull(),
+  packageName: text("package_name").notNull(),
+  status: text("status").default("active").notNull(),
+  pricePaidUsd: numeric("price_paid_usd", { precision: 24, scale: 2 }).notNull(),
+  currency: text("currency").default("USD").notNull(),
+  isAnnual: boolean("is_annual").default(false).notNull(),
+  annualRequestId: text("annual_request_id"),
+  tradesPerDay: integer("trades_per_day").notNull(),
+  maxDailyVolumeUsd: numeric("max_daily_volume_usd", { precision: 24, scale: 2 }).notNull(),
+  activatedAt: timestamp("activated_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  suspendedReason: text("suspended_reason"),
+  pausedByAdmin: boolean("paused_by_admin").default(false).notNull(),
+  metadata: jsonb("metadata"),
+}, (table) => [
+  uniqueIndex("mamba_subscriptions_user_active_unique").on(table.userId).where(sql`status = 'active'`),
+  index("mamba_subscriptions_user_idx").on(table.userId),
+  index("mamba_subscriptions_status_idx").on(table.status),
+  index("mamba_subscriptions_expires_idx").on(table.expiresAt),
+]);
+export const mambaSubscriptionTransactions = pgTable("mamba_subscription_transactions", {
+  ...common,
+  subscriptionId: text("subscription_id"),
+  walletTransactionId: text("wallet_transaction_id"),
+  type: text("type").notNull(),
+  amount: numeric("amount", { precision: 24, scale: 2 }).notNull(),
+  currency: text("currency").default("USD").notNull(),
+  status: text("status").default("completed").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  metadata: jsonb("metadata"),
+}, (table) => [
+  uniqueIndex("mamba_subscription_transactions_idempotency_unique").on(table.idempotencyKey),
+]);
+export const mambaDailyAllowances = pgTable("mamba_daily_allowances", {
+  ...common,
+  subscriptionId: text("subscription_id").notNull(),
+  allowanceDate: text("allowance_date").notNull(),
+  tradesLimit: integer("trades_limit").notNull(),
+  tradesUsed: integer("trades_used").default(0).notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+  metadata: jsonb("metadata"),
+}, (table) => [
+  uniqueIndex("mamba_daily_allowances_user_date_unique").on(table.userId, table.allowanceDate),
+]);
+export const mambaTrades = pgTable("mamba_trades", {
+  ...common,
+  reference: text("reference").notNull(),
+  subscriptionId: text("subscription_id"),
+  symbol: text("symbol").notNull(),
+  direction: text("direction").notNull(),
+  durationMinutes: integer("duration_minutes").notNull(),
+  status: text("status").default("pending").notNull(),
+  executionStatus: text("execution_status").default("awaiting_live_execution_configuration").notNull(),
+  requestedPrice: numeric("requested_price", { precision: 24, scale: 8 }),
+  openingPrice: numeric("opening_price", { precision: 24, scale: 8 }),
+  closingPrice: numeric("closing_price", { precision: 24, scale: 8 }),
+  result: text("result"),
+  pnl: numeric("pnl", { precision: 24, scale: 8 }),
+  fee: numeric("fee", { precision: 24, scale: 8 }).default("0"),
+  providerRef: text("provider_ref"),
+  errorMessage: text("error_message"),
+  placedAt: timestamp("placed_at", { withTimezone: true }).defaultNow().notNull(),
+  executedAt: timestamp("executed_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  metadata: jsonb("metadata"),
+}, (table) => [
+  uniqueIndex("mamba_trades_reference_unique").on(table.reference),
+]);
+export const mambaAnnualRequests = pgTable("mamba_annual_requests", {
+  ...common,
+  packageId: text("package_id").notNull(),
+  packageName: text("package_name").notNull(),
+  status: text("status").default("pending").notNull(),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewedBy: text("reviewed_by"),
+  reviewNote: text("review_note"),
+  activatedSubscriptionId: text("activated_subscription_id"),
+  metadata: jsonb("metadata"),
+});
+export const mambaAuditLogs = pgTable("mamba_audit_logs", {
+  id: text("id").primaryKey(),
+  adminId: text("admin_id").notNull(),
+  adminEmail: text("admin_email"),
+  action: text("action").notNull(),
+  targetUserId: text("target_user_id"),
+  targetId: text("target_id"),
+  targetType: text("target_type"),
+  reason: text("reason"),
+  details: jsonb("details"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+export const mambaConfig = pgTable("mamba_config", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull(),
+  value: jsonb("value"),
+  updatedBy: text("updated_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("mamba_config_key_unique").on(table.key),
+]);
+
 export const insertProfileSchema = createInsertSchema(profiles);
 export type Profile = typeof profiles.$inferSelect;
 export type Portfolio = typeof portfolios.$inferSelect;
 export type InsertProfile = z.infer<typeof insertProfileSchema>;
+export type MambaPackage = typeof mambaPackages.$inferSelect;
+export type MambaSubscription = typeof mambaSubscriptions.$inferSelect;
+export type MambaSubscriptionTransaction = typeof mambaSubscriptionTransactions.$inferSelect;
+export type MambaDailyAllowance = typeof mambaDailyAllowances.$inferSelect;
+export type MambaTrade = typeof mambaTrades.$inferSelect;
+export type MambaAnnualRequest = typeof mambaAnnualRequests.$inferSelect;
+export type MambaAuditLog = typeof mambaAuditLogs.$inferSelect;
+export type MambaConfig = typeof mambaConfig.$inferSelect;
