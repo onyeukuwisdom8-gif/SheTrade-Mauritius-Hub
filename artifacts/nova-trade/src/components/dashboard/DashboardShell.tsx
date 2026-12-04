@@ -114,7 +114,7 @@ function AccountReviewPanel({ displayName }: { displayName: string }) {
 }
 
 export default function DashboardShell({ onExit, notify }: Props) {
-  const { user, profile, signOut, refreshProfile } = useAuth();
+  const { user, profile, signOut } = useAuth();
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
   const [tab, setTab] = useState<DashboardTab>('overview');
@@ -140,29 +140,6 @@ export default function DashboardShell({ onExit, notify }: Props) {
     if (!user || (tab !== 'overview' && tab !== 'notifications')) return;
     void refreshUserQueries();
   }, [user, tab, refreshUserQueries]);
-
-  useEffect(() => {
-    if (!user) return;
-
-    let refreshing = false;
-    const refreshAccountState = async () => {
-      if (document.visibilityState !== 'visible' || refreshing) return;
-      refreshing = true;
-      try {
-        triggerWalletRefresh();
-        await refreshUserQueries();
-        await refreshProfile();
-        window.dispatchEvent(new CustomEvent('nova:account-updated'));
-      } finally {
-        refreshing = false;
-      }
-    };
-    const timer = window.setInterval(() => void refreshAccountState(), 30_000);
-
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [user, triggerWalletRefresh, refreshUserQueries, refreshProfile]);
 
   const isDark = theme === 'dark';
   const isAdmin = profile?.is_admin ?? false;
