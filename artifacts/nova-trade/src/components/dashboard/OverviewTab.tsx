@@ -28,6 +28,7 @@ import { useLiveValuation } from '@/lib/use-live-valuation';
 import { supabase } from '@/lib/supabase';
 import { forexEngine, formatPrice, INSTRUMENTS, type PriceTick } from '@/lib/forex-engine';
 import type { DashboardTab } from '@/components/dashboard/DashboardShell';
+import MambaOverviewCard from '@/components/dashboard/MambaOverviewCard';
 import { useQuery } from '@tanstack/react-query';
 import { formatMoney } from '@/lib/money';
 import { DashboardErrorState, DashboardLoadingState } from './DashboardDataState';
@@ -289,6 +290,9 @@ export default function OverviewTab({ onNavigate, refreshKey }: Props) {
           </div>
         </div>
       )}
+
+      {/* MAMBA ROBOT — prominent section on every user's dashboard */}
+      <MambaOverviewCard onNavigate={onNavigate} />
 
       {/* Hero balance card */}
       <div className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-surface-2 via-surface-2 to-gold-500/5 p-6 sm:p-8">

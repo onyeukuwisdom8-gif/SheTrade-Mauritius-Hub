@@ -26,6 +26,7 @@ import {
   Activity,
   Clock3,
   UserCheck,
+  Bot,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
@@ -41,6 +42,7 @@ import AdminPanel from '@/components/admin/AdminPanel';
 import AdminErrorBoundary from '@/components/admin/AdminErrorBoundary';
 import MarketsTab from '@/components/dashboard/MarketsTab';
 import LiveChartTab from '@/components/dashboard/LiveChartTab';
+import MambaTab from '@/components/dashboard/MambaTab';
 import PortfolioTab from '@/components/dashboard/PortfolioTab';
 import OrdersTab from '@/components/dashboard/OrdersTab';
 import WalletTab from '@/components/dashboard/WalletTab';
@@ -55,6 +57,7 @@ import { useQueryClient } from '@tanstack/react-query';
 export type DashboardTab =
   | 'overview'
   | 'trade'
+  | 'mamba'
   | 'markets'
   | 'live-chart'
   | 'portfolio'
@@ -179,6 +182,7 @@ export default function DashboardShell({ onExit, notify }: Props) {
   // Primary nav items (always visible on desktop sidebar)
   const primaryNavItems: { id: DashboardTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'mamba', label: 'Mamba Robot', icon: Bot },
     { id: 'markets', label: 'Markets', icon: LineChart },
     { id: 'live-chart', label: 'Live Chart', icon: Activity },
     { id: 'trade', label: 'Trade', icon: CandlestickChart },
@@ -281,6 +285,9 @@ export default function DashboardShell({ onExit, notify }: Props) {
       {item.label}
       {item.id === 'admin' && (
         <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-gold-500/20 text-gold-300 font-bold">ADMIN</span>
+      )}
+      {item.id === 'mamba' && (
+        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded font-bold" style={{ background: 'rgba(22,199,132,0.2)', color: '#16C784' }}>NEW</span>
       )}
     </button>
   );
@@ -484,6 +491,7 @@ export default function DashboardShell({ onExit, notify }: Props) {
           ) : (
             <>
               {tab === 'overview' && <OverviewTab onNavigate={setTab} refreshKey={walletRefreshKey} />}
+              {tab === 'mamba' && <MambaTab notify={notify} onNavigate={setTab} />}
               {tab === 'markets' && <MarketsTab />}
               {tab === 'live-chart' && <LiveChartTab />}
               {tab === 'portfolio' && <PortfolioTab />}
