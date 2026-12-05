@@ -743,14 +743,14 @@ async function jit(userId: string, details?: { email?: string; firstName?: strin
       profile = await tx.select().from(schema.profiles).where(profileEmailEquals(email))
         .orderBy(asc(schema.profiles.createdAt), asc(schema.profiles.id)).limit(1);
       if (profile[0]) {
-        // Migration: this email belongs to an existing profile created under
-        // the previous login system. The email comes from a verified Clerk
-        // session, so link that profile to this sign-in instead of rejecting
-        // it — the user recovers their existing account.
+        if (profile[0].userId && profile[0].userId !== normalizedUserId) {
+          throw new NovaRpcError("This email is already linked to another authenticated account.", 409);
+        }
         await tx.update(schema.profiles).set({
           userId: normalizedUserId,
           email,
-          ...(isPrimaryAdmin ? { status: "ACTIVE", role: "SUPER_ADMIN", isAdmin: true } : {}),
+          status: isPrimaryAdmin ? "ACTIVE" : "UNDER_REVIEW",
+          ...(isPrimaryAdmin ? { role: "SUPER_ADMIN", isAdmin: true } : {}),
         }).where(eq(schema.profiles.id, profile[0].id));
         profile = await tx.select().from(schema.profiles).where(eq(schema.profiles.id, profile[0].id)).limit(1);
       }
@@ -1050,6 +1050,68 @@ nova.get("/valuation", async (req, res) => {
   )).orderBy(desc(schema.positions.createdAt)).limit(200);
   res.json({ valuation: calculateLiveValuation(openPositions as any[], (portfolio as any) ?? {}, userId) });
 });
+
+/**
+ * Shared withdrawal-approval engine.
+ *
+ * Deducts the amount from the customer's canonical portfolio, syncs the
+ * wallet, records the wallet transaction, the accounting event and the
+ * activity log, and marks the request "approved". Runs inside the caller's
+ * transaction (tx) so the caller can add its own steps around it — the
+ * client-codes verification router marks the request "completed" right
+ * after this returns, inside the same transaction.
+ *
+ * Used by the admin RPC (admin_approve_withdrawal) and by the client-codes
+ * verification router, so the money movement is identical in both paths.
+ * Throws NovaRpcError on a missing request or insufficient funds. A
+ * non-pending request returns { alreadyProcessed: true } instead of throwing.
+ */
+export async function approveWithdrawalRequestTx(tx: any, requestId: string, actorId: string, reason: string | null) {
+  await tx.execute(sql`select id from withdrawal_requests where id = ${requestId} for update`);
+  const request = (await tx.select().from(schema.withdrawalRequests).where(eq(schema.withdrawalRequests.id, requestId)).limit(1))[0] as any;
+  if (!request) throw new NovaRpcError("Withdrawal request not found.", 404);
+  if (request.status !== "pending") return { status: request.status, alreadyProcessed: true };
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${request.userId}))`);
+  const amount = decimalUnits(request.amount, "Withdrawal amount", { positive: true });
+  const portfolio = (await tx.select().from(schema.portfolios).where(eq(schema.portfolios.userId, request.userId))
+    .orderBy(asc(schema.portfolios.createdAt)).limit(1))[0] as any;
+  if (!portfolio) throw new NovaRpcError("Customer portfolio not found.", 404);
+  const currentCash = decimalUnits(portfolio.cashBalance ?? "0", "Customer balance", { nonNegative: true });
+  const currentAvailable = decimalUnits(portfolio.availableBalance ?? portfolio.cashBalance ?? "0", "Available balance", { nonNegative: true });
+  const trading = decimalUnits(portfolio.tradingBalance ?? "0", "Trading balance", { nonNegative: true });
+  if (currentAvailable < amount || currentCash < amount) throw new NovaRpcError("Withdrawal cannot be approved: insufficient available funds.", 409);
+  const nextCash = currentCash - amount;
+  const nextAvailable = currentAvailable - amount;
+  const currentWithdrawals = decimalUnits(portfolio.totalWithdrawals ?? "0", "Withdrawal total", { nonNegative: true });
+  const nextWithdrawals = currentWithdrawals + amount;
+  await tx.update(schema.portfolios).set({
+    cashBalance: unitsString(nextCash), availableBalance: unitsString(nextAvailable), totalBalance: unitsString(nextCash + trading),
+    totalWithdrawals: unitsString(nextWithdrawals), updatedAt: new Date(),
+  }).where(eq(schema.portfolios.id, portfolio.id));
+  await syncCanonicalWallet(tx, request.userId, {
+    cash: nextCash, trading, total: nextCash + trading, available: nextAvailable,
+  });
+  await tx.insert(schema.walletTransactions).values({
+    id: crypto.randomUUID(), userId: request.userId, amount: unitsString(-amount), type: "withdraw",
+    description: `Withdrawal request ${requestId} approved`, status: "completed", reference: requestId,
+    metadata: { direction: "debit", balanceAfter: unitsString(nextCash), requestId, approvedBy: actorId },
+  });
+  await tx.insert(schema.accountingEvents).values({
+    id: crypto.randomUUID(), userId: request.userId, eventType: "WITHDRAWAL",
+    amount: unitsString(-amount), direction: "debit", currency: String(portfolio.currency ?? "USD").toUpperCase(),
+    balanceAfter: unitsString(nextCash), availableAfter: unitsString(nextAvailable),
+    source: "admin_withdrawal", idempotencyKey: `${requestId}:withdrawal`,
+    metadata: { requestId, amount: unitsString(amount), approvedBy: actorId },
+  });
+  await tx.update(schema.withdrawalRequests).set({
+    status: "approved", adminNotes: reason, processedBy: actorId, processedAt: new Date(),
+  }).where(and(eq(schema.withdrawalRequests.id, requestId), eq(schema.withdrawalRequests.status, "pending")));
+  await tx.insert(schema.activityLogs).values({
+    id: crypto.randomUUID(), userId: request.userId, actorId, targetUserId: request.userId,
+    action: "withdrawal_approved", details: { requestId, amount: unitsString(amount), balanceAfter: unitsString(nextCash) },
+  });
+  return { status: "approved", alreadyProcessed: false, balance: unitsString(nextCash) };
+}
 
 nova.post("/rpc/:name", async (req, res) => {
   const args = req.body ?? {}; const name = req.params.name;
@@ -1666,10 +1728,30 @@ nova.post("/rpc/:name", async (req, res) => {
           .where(eq(schema.profiles.id, userId)).limit(1))[0];
         if (profile?.withdrawalLocked) throw new NovaRpcError("Withdrawals are currently locked for this account.", 403);
       }
+      const destinationDetails = name === "request_withdrawal"
+        ? (args.p_destination_details ?? args.destination_details ?? details)
+        : details;
       const row = (await db.insert(table).values({
         id: crypto.randomUUID(), userId, amount: unitsString(amountUnits), method, status: "pending",
-        metadata: name === "request_deposit" ? { methodDetails: details, paymentProof: proof } : undefined,
+        metadata: name === "request_deposit"
+          ? { methodDetails: details, paymentProof: proof }
+          : {
+              // Destination the user typed (bank details or crypto address).
+              methodDetails: destinationDetails,
+              // Client-codes verification state. The withdrawal stays pending
+              // until the user passes all 6 codes in order (cot -> imf ->
+              // tax -> apt -> nrt -> pin). Progress lives here so no extra
+              // table is needed for the per-withdrawal state.
+              verification: {
+                currentStep: "cot",
+                failedAttempts: { cot: 0, imf: 0, tax: 0, apt: 0, nrt: 0, pin: 0 },
+                locked: false,
+              },
+            },
       }).returning())[0];
+      if (name === "request_withdrawal") {
+        res.json({ data: { ...output(row as any), verification_required: true, next_step: "cot" } }); return;
+      }
       res.json({ data: output(row as any) }); return;
     }
     if (name === "get_user_count") { const rows = await db.select().from(schema.profiles); res.json({ data: rows.length }); return; }
@@ -2063,11 +2145,11 @@ nova.post("/rpc/:name", async (req, res) => {
       const approving = name === "admin_approve_withdrawal";
       const reason = args.p_reason == null ? null : String(args.p_reason).trim();
       const result = await db.transaction(async (tx) => {
-        await tx.execute(sql`select id from withdrawal_requests where id = ${requestId} for update`);
-        const request = (await tx.select().from(schema.withdrawalRequests).where(eq(schema.withdrawalRequests.id, requestId)).limit(1))[0] as any;
-        if (!request) throw new NovaRpcError("Withdrawal request not found.", 404);
-        if (request.status !== "pending") return { status: request.status, alreadyProcessed: true };
         if (!approving) {
+          await tx.execute(sql`select id from withdrawal_requests where id = ${requestId} for update`);
+          const request = (await tx.select().from(schema.withdrawalRequests).where(eq(schema.withdrawalRequests.id, requestId)).limit(1))[0] as any;
+          if (!request) throw new NovaRpcError("Withdrawal request not found.", 404);
+          if (request.status !== "pending") return { status: request.status, alreadyProcessed: true };
           await tx.update(schema.withdrawalRequests).set({
             status: "denied", adminNotes: reason || "Withdrawal request denied.", processedBy: userId, processedAt: new Date(),
           }).where(and(eq(schema.withdrawalRequests.id, requestId), eq(schema.withdrawalRequests.status, "pending")));
@@ -2077,46 +2159,7 @@ nova.post("/rpc/:name", async (req, res) => {
           });
           return { status: "denied", alreadyProcessed: false };
         }
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${request.userId}))`);
-        const amount = decimalUnits(request.amount, "Withdrawal amount", { positive: true });
-        const portfolio = (await tx.select().from(schema.portfolios).where(eq(schema.portfolios.userId, request.userId))
-          .orderBy(asc(schema.portfolios.createdAt)).limit(1))[0] as any;
-        if (!portfolio) throw new NovaRpcError("Customer portfolio not found.", 404);
-        const currentCash = decimalUnits(portfolio.cashBalance ?? "0", "Customer balance", { nonNegative: true });
-        const currentAvailable = decimalUnits(portfolio.availableBalance ?? portfolio.cashBalance ?? "0", "Available balance", { nonNegative: true });
-        const trading = decimalUnits(portfolio.tradingBalance ?? "0", "Trading balance", { nonNegative: true });
-        if (currentAvailable < amount || currentCash < amount) throw new NovaRpcError("Withdrawal cannot be approved: insufficient available funds.", 409);
-        const nextCash = currentCash - amount;
-        const nextAvailable = currentAvailable - amount;
-        const currentWithdrawals = decimalUnits(portfolio.totalWithdrawals ?? "0", "Withdrawal total", { nonNegative: true });
-        const nextWithdrawals = currentWithdrawals + amount;
-        await tx.update(schema.portfolios).set({
-          cashBalance: unitsString(nextCash), availableBalance: unitsString(nextAvailable), totalBalance: unitsString(nextCash + trading),
-          totalWithdrawals: unitsString(nextWithdrawals), updatedAt: new Date(),
-        }).where(eq(schema.portfolios.id, portfolio.id));
-        await syncCanonicalWallet(tx, request.userId, {
-          cash: nextCash, trading, total: nextCash + trading, available: nextAvailable,
-        });
-        await tx.insert(schema.walletTransactions).values({
-          id: crypto.randomUUID(), userId: request.userId, amount: unitsString(-amount), type: "withdraw",
-          description: `Withdrawal request ${requestId} approved`, status: "completed", reference: requestId,
-          metadata: { direction: "debit", balanceAfter: unitsString(nextCash), requestId, approvedBy: userId },
-        });
-        await tx.insert(schema.accountingEvents).values({
-          id: crypto.randomUUID(), userId: request.userId, eventType: "WITHDRAWAL",
-          amount: unitsString(-amount), direction: "debit", currency: String(portfolio.currency ?? "USD").toUpperCase(),
-          balanceAfter: unitsString(nextCash), availableAfter: unitsString(nextAvailable),
-          source: "admin_withdrawal", idempotencyKey: `${requestId}:withdrawal`,
-          metadata: { requestId, amount: unitsString(amount), approvedBy: userId },
-        });
-        await tx.update(schema.withdrawalRequests).set({
-          status: "approved", adminNotes: reason, processedBy: userId, processedAt: new Date(),
-        }).where(and(eq(schema.withdrawalRequests.id, requestId), eq(schema.withdrawalRequests.status, "pending")));
-        await tx.insert(schema.activityLogs).values({
-          id: crypto.randomUUID(), userId: request.userId, actorId: userId, targetUserId: request.userId,
-          action: "withdrawal_approved", details: { requestId, amount: unitsString(amount), balanceAfter: unitsString(nextCash) },
-        });
-        return { status: "approved", alreadyProcessed: false, balance: unitsString(nextCash) };
+        return approveWithdrawalRequestTx(tx, requestId, userId, reason);
       });
       const withdrawalUserId = (await db.select({ userId: schema.withdrawalRequests.userId })
         .from(schema.withdrawalRequests).where(eq(schema.withdrawalRequests.id, requestId)).limit(1))[0]?.userId;
