@@ -508,7 +508,7 @@ export default function MambaAdminTab({ notify }: Props) {
           <div>
             <h2 className="text-xl font-bold text-ink">Mamba Robot</h2>
             <p className="text-xs text-ink-soft/55">
-              Execution: <span className="font-bold text-gold-300">Awaiting live execution configuration</span> — trades are recorded as requests only.
+              Execution: <span className="font-bold text-emerald-400">Live — subscriber trades open at once on real market prices</span> · external execution provider not connected.
             </p>
           </div>
         </div>
