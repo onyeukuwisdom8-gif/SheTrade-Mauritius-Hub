@@ -10,6 +10,7 @@ import { calculateLiveValuation } from "../lib/live-valuation";
 import { hasServerAuthorizedAdminAccess, DESIGNATED_ADMIN_EMAIL } from "../lib/admin-security";
 import { isDatabaseFailure } from "../lib/database-errors";
 import { getTableAccessPolicy, sanitizePublicPaymentMethodRow } from "../lib/table-access";
+import { depositCredit } from "../lib/mamba-v2";
 
 const tables: Record<string, any> = {
   profiles: schema.profiles, portfolios: schema.portfolios, wallets: schema.wallets,
@@ -2127,6 +2128,12 @@ nova.post("/rpc/:name", async (req, res) => {
           source: "admin_deposit", idempotencyKey: `${requestId}:capital_allocation`,
           metadata: { requestId, amount: unitsString(amount), approvedBy: userId },
         });
+        // MAMBA ROBOT v2: a Mamba deposit credits the Mamba balance too, in
+        // the same transaction, exactly once (same pending guard + lock).
+        // Declined deposits never reach this branch, so declining credits nothing.
+        if (request.isMamba) {
+          await depositCredit(tx, request, userId);
+        }
         await tx.update(schema.depositRequests).set({
           status: "completed", adminNotes: reason, processedBy: userId, processedAt: new Date(),
         }).where(and(eq(schema.depositRequests.id, requestId), eq(schema.depositRequests.status, "pending")));

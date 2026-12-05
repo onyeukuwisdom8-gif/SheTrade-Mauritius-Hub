@@ -22,6 +22,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import * as schema from "@workspace/db/schema";
 import { getCurrentMarketPrice } from "../market-stream";
+import { findMambaAssetByNormalized, getMambaAssetPrice } from "../lib/mamba-prices";
 import { hasServerAuthorizedAdminAccess } from "../lib/admin-security";
 import { isDatabaseFailure } from "../lib/database-errors";
 import {
@@ -29,6 +30,22 @@ import {
   isMambaExecutionConfigured,
   type MambaDirection,
 } from "../lib/mamba-execution";
+import {
+  MambaV2Error,
+  enrichTradeRecord,
+  getMambaMarketFlow,
+  getMambaRobotSettings,
+  listUserTradeRecords,
+  mambaAdminDecideAnnualRequest,
+  mambaAdminSetRuns,
+  mambaAdminSetTradeTarget,
+  mambaAdminStopRuns,
+  mambaAdminUpdateSettings,
+  mambaOpenDailyTrades,
+  mambaSettleTrades,
+  mambaSubscribe,
+  outV2,
+} from "../lib/mamba-v2";
 
 const mamba = Router();
 
@@ -158,6 +175,9 @@ const moneyFields = new Set([
   "priceUsd", "maxDailyVolumeUsd", "pricePaidUsd", "amount", "requestedPrice",
   "openingPrice", "closingPrice", "pnl", "fee", "cashBalance", "availableBalance",
   "totalBalance", "tradingBalance",
+  // MAMBA ROBOT v2 fields
+  "chargedAmount", "mambaBalance", "stakeAmount", "scoreAtOpen",
+  "targetPrice", "resultAmount", "approvedPriceUsd",
 ]);
 const out = (row: Record<string, unknown>) => Object.fromEntries(
   Object.entries(row).map(([key, value]) => [
@@ -311,7 +331,7 @@ async function writeAuditLog(
 }
 
 function mambaErrorHandler(error: unknown, req: Request, res: Response) {
-  if (error instanceof MambaError) {
+  if (error instanceof MambaError || error instanceof MambaV2Error) {
     res.status(error.statusCode).json({
       error: error.message,
       ...(error.code ? { code: error.code } : {}),
@@ -398,6 +418,9 @@ mamba.get("/status", async (req, res) => {
     const portfolio = await getCanonicalPortfolio(db, userId);
     const wallet = await getCanonicalWallet(db, userId);
     const walletBalance = Number(portfolio?.availableBalance ?? portfolio?.cashBalance ?? wallet?.availableBalance ?? wallet?.cashBalance ?? 0);
+    // MAMBA ROBOT v2: the Mamba balance is the Mamba-earmarked slice of the
+    // account (portfolios.mamba_balance, mirrored onto wallets).
+    const mambaBalance = Number(portfolio?.mambaBalance ?? wallet?.mambaBalance ?? 0);
     const annualRequests = await db.select().from(schema.mambaAnnualRequests)
       .where(eq(schema.mambaAnnualRequests.userId, userId))
       .orderBy(desc(schema.mambaAnnualRequests.requestedAt)).limit(10);
@@ -422,6 +445,7 @@ mamba.get("/status", async (req, res) => {
         : null,
       totals,
       wallet_balance: walletBalance,
+      mamba_balance: mambaBalance,
       annual_requests: annualRequests.map((r: any) => out(r)),
     });
   } catch (error) { mambaErrorHandler(error, req, res); }
@@ -472,6 +496,24 @@ mamba.get("/quote", async (req, res) => {
     if (!userId) return;
     const symbol = normalizeSymbol(String(req.query.symbol ?? ""));
     if (!symbol) { res.status(400).json({ error: "A market symbol is required." }); return; }
+    // MAMBA ROBOT v2 assets are priced ONLY from real feeds (ECB daily,
+    // Polymarket, TwelveData) — never the simulated platform stream. The
+    // v2 live-value chart polls this endpoint, so a simulated price must
+    // never reach a v2 trade here. Other symbols keep the legacy stream
+    // behaviour (v1 display only; v1 trades never execute or settle).
+    const v2Asset = findMambaAssetByNormalized(symbol);
+    if (v2Asset) {
+      const quote = await getMambaAssetPrice(v2Asset.symbol);
+      res.json({
+        symbol,
+        price: quote.priceAvailable ? quote.price : null,
+        price_available: quote.priceAvailable,
+        source: quote.source,
+        as_of: quote.asOf ?? new Date().toISOString(),
+        ...(quote.priceAvailable ? {} : { note: quote.note ?? "No live price is available for this asset right now." }),
+      });
+      return;
+    }
     const raw = getCurrentMarketPrice(symbol, userId);
     const price = typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
     res.json({
@@ -553,6 +595,27 @@ mamba.post("/subscribe", async (req, res) => {
   try {
     const userId = await requireMambaActiveUser(req, res);
     if (!userId) return;
+    // MAMBA ROBOT v2: a `term` switches to the Subscribe flow — four plans
+    // paid from the Mamba balance (Monthly / Quarterly / Half year / Annual),
+    // starting immediately ACTIVE. Without `term` the legacy v1 flow below
+    // runs unchanged (purchase / renewal / upgrade, 30 days).
+    const term = req.body?.term;
+    if (typeof term === "string" && term.trim()) {
+      const packageId = String(req.body?.package_id ?? req.body?.packageId ?? "").trim();
+      if (!packageId) { res.status(400).json({ error: "A subscription package is required." }); return; }
+      const idempotencyKey = String(req.body?.idempotency_key ?? req.body?.idempotencyKey ?? "").trim() || crypto.randomUUID();
+      const result = await mambaSubscribe(userId, packageId, term, idempotencyKey);
+      res.status(201).json({
+        subscription: result.subscription ? out(result.subscription as any) : null,
+        type: result.type,
+        term: result.term,
+        charged_amount: result.charged_amount,
+        balance: result.balances,
+        duplicate: (result as any).duplicate ?? false,
+        idempotency_key: idempotencyKey,
+      });
+      return;
+    }
     const config = await getMambaConfig();
     if (!config.new_subscriptions_enabled) {
       res.status(403).json({ error: "New Mamba subscriptions are currently disabled.", code: "SUBSCRIPTIONS_DISABLED" });
@@ -900,6 +963,86 @@ mamba.post("/trades", async (req, res) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* User: MAMBA ROBOT v2 — Market flow, trade records, deposits         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * GET /market-flow — the day's assets for the user's plan, each with name,
+ * category, direction, a score from its position in its recent price range
+ * and the Favourable / Watch closely / Not favourable label. Before runs
+ * are activated the response carries only the note that the dashboard goes
+ * live once the company approves the trade runs.
+ */
+mamba.get("/market-flow", async (req, res) => {
+  try {
+    const userId = await requireMambaUser(req, res);
+    if (!userId) return;
+    const flow = await getMambaMarketFlow(userId);
+    res.json(flow);
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** GET /trade-records — the user's v2 robot trades, newest first, with live fields. */
+mamba.get("/trade-records", async (req, res) => {
+  try {
+    const userId = await requireMambaUser(req, res);
+    if (!userId) return;
+    const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+    const limit = Number(req.query.limit ?? 25);
+    const offset = Number(req.query.offset ?? 0);
+    const result = await listUserTradeRecords(userId, { status, limit, offset });
+    res.json(result);
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/**
+ * POST /deposits — create a Mamba deposit request (amount + payment
+ * reference + gold I HAVE PAID button in the UI). Creates a PENDING
+ * deposit request flagged is_mamba = true and labelled "Mamba deposit".
+ * Nothing credits on submission — only a Super Admin approval credits the
+ * account, exactly once (see the nova.ts deposit-approve flow).
+ */
+mamba.post("/deposits", async (req, res) => {
+  try {
+    const userId = await requireMambaUser(req, res);
+    if (!userId) return;
+    const amount = Number(req.body?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      res.status(400).json({ error: "A deposit amount greater than zero is required." });
+      return;
+    }
+    const paymentReference = typeof req.body?.payment_reference === "string"
+      ? req.body.payment_reference.trim()
+      : typeof req.body?.paymentReference === "string" ? req.body.paymentReference.trim() : "";
+    if (!paymentReference) {
+      res.status(400).json({ error: "A payment reference (transaction hash or sender) is required." });
+      return;
+    }
+    const method = typeof req.body?.method === "string" && req.body.method.trim()
+      ? req.body.method.trim() : "bank";
+    const row = (await db.insert(schema.depositRequests).values({
+      id: crypto.randomUUID(), userId,
+      amount: String(amount), method, status: "pending",
+      reference: paymentReference, isMamba: true,
+      metadata: { mamba_deposit: true, label: "Mamba deposit" },
+    }).returning())[0] as any;
+    res.status(201).json({ deposit_request: out(row), note: "Your Mamba deposit request is pending. Nothing is credited until a Super Admin approves it." });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** GET /deposits — the user's deposit requests, including Mamba deposits and decline reasons. */
+mamba.get("/deposits", async (req, res) => {
+  try {
+    const userId = await requireMambaUser(req, res);
+    if (!userId) return;
+    const rows = await db.select().from(schema.depositRequests)
+      .where(eq(schema.depositRequests.userId, userId))
+      .orderBy(desc(schema.depositRequests.createdAt)).limit(100);
+    res.json({ deposits: rows.map((r: any) => out(r)) });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/* ------------------------------------------------------------------ */
 /* Admin: overview                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -908,7 +1051,7 @@ mamba.get("/admin/overview", async (req, res) => {
     const admin = await requireMambaAdmin(req, res);
     if (!admin) return;
     await expireDueSubscriptions();
-    const [subscribers, activeSubs, expiredSubs, suspendedSubs, pendingAnnual, revenue, trades, todayTrades, todayRevenue] = await Promise.all([
+    const [subscribers, activeSubs, expiredSubs, suspendedSubs, pendingAnnual, revenue, trades, todayTrades, todayRevenue, v2TodayTrades, v2TotalTrades, v2OpenTrades] = await Promise.all([
       db.select({ n: sql<number>`count(distinct ${schema.mambaSubscriptions.userId})::int` }).from(schema.mambaSubscriptions),
       db.select({ n: sql<number>`count(*)::int` }).from(schema.mambaSubscriptions).where(eq(schema.mambaSubscriptions.status, "active")),
       db.select({ n: sql<number>`count(*)::int` }).from(schema.mambaSubscriptions).where(eq(schema.mambaSubscriptions.status, "expired")),
@@ -926,6 +1069,12 @@ mamba.get("/admin/overview", async (req, res) => {
           eq(schema.mambaSubscriptionTransactions.status, "completed"),
           sql`${schema.mambaSubscriptionTransactions.createdAt} >= date_trunc('day', now())`,
         )),
+      // MAMBA ROBOT v2: robot trade records (separate from v1 trade intents).
+      db.select({ n: sql<number>`count(*)::int` }).from(schema.mambaTradeRecords)
+        .where(sql`${schema.mambaTradeRecords.openedAt} >= date_trunc('day', now())`),
+      db.select({ n: sql<number>`count(*)::int` }).from(schema.mambaTradeRecords),
+      db.select({ n: sql<number>`count(*)::int` }).from(schema.mambaTradeRecords)
+        .where(eq(schema.mambaTradeRecords.status, "EXECUTING")),
     ]);
     const tradeByStatus: Record<string, number> = { total: 0, pending: 0, executing: 0, completed: 0, failed: 0, cancelled: 0 };
     for (const row of trades) {
@@ -947,6 +1096,10 @@ mamba.get("/admin/overview", async (req, res) => {
       cancelled_trades: tradeByStatus.cancelled ?? 0,
       trades_today: todayTrades[0]?.n ?? 0,
       revenue_today_usd: Number(todayRevenue[0]?.total ?? 0),
+      // MAMBA ROBOT v2 robot trades.
+      trade_records_today: v2TodayTrades[0]?.n ?? 0,
+      trade_records_total: v2TotalTrades[0]?.n ?? 0,
+      open_trade_records: v2OpenTrades[0]?.n ?? 0,
       execution_configured: isMambaExecutionConfigured(),
       execution_provider: String(config.execution_provider ?? "none"),
       global_trading_paused: Boolean(config.global_trading_paused),
@@ -1010,11 +1163,14 @@ mamba.get("/admin/subscriptions", async (req, res) => {
       : [];
     const profileById = new Map(profiles.map((p: any) => [p.id, p]));
     const balanceByUser = new Map<string, number>();
+    const mambaByUser = new Map<string, number>();
     for (const p of portfolios as any[]) {
       balanceByUser.set(p.userId, Number(p.availableBalance ?? p.cashBalance ?? 0));
+      mambaByUser.set(p.userId, Number(p.mambaBalance ?? 0));
     }
     for (const w of wallets as any[]) {
       if (!balanceByUser.has(w.userId)) balanceByUser.set(w.userId, Number(w.availableBalance ?? w.cashBalance ?? 0));
+      if (!mambaByUser.has(w.userId)) mambaByUser.set(w.userId, Number(w.mambaBalance ?? 0));
     }
     const date = todayUtc();
     const allowances = rows.length
@@ -1040,6 +1196,7 @@ mamba.get("/admin/subscriptions", async (req, res) => {
         email: profile?.email ?? null,
         username: profile?.username ?? null,
         account_balance: balanceByUser.get(r.userId) ?? 0,
+        mamba_balance: mambaByUser.get(r.userId) ?? 0,
         trades_used_today: allowance ? Number(allowance.tradesUsed) : 0,
         trades_limit_today: allowance ? Number(allowance.tradesLimit) : Number(r.tradesPerDay),
         total_trades: tradesByUser.get(r.userId) ?? 0,
@@ -1070,11 +1227,17 @@ mamba.get("/admin/subscriptions/:userId", async (req, res) => {
     const subTransactions = await db.select().from(schema.mambaSubscriptionTransactions)
       .where(eq(schema.mambaSubscriptionTransactions.userId, targetUserId))
       .orderBy(desc(schema.mambaSubscriptionTransactions.createdAt)).limit(50);
+    // MAMBA ROBOT v2: robot trade records + Mamba balance for this user.
+    const tradeRecords = await db.select().from(schema.mambaTradeRecords)
+      .where(eq(schema.mambaTradeRecords.userId, targetUserId))
+      .orderBy(desc(schema.mambaTradeRecords.openedAt)).limit(50);
     res.json({
       profile: out(profile),
       account_balance: Number(portfolio?.availableBalance ?? portfolio?.cashBalance ?? wallet?.availableBalance ?? wallet?.cashBalance ?? 0),
+      mamba_balance: Number(portfolio?.mambaBalance ?? wallet?.mambaBalance ?? 0),
       subscriptions: subscriptions.map((s: any) => out(s)),
       trades: trades.map((t: any) => out(t)),
+      trade_records: await Promise.all(tradeRecords.map((t: any) => enrichTradeRecord(t))),
       annual_requests: annualRequests.map((r: any) => out(r)),
       subscription_transactions: subTransactions.map((t: any) => out(t)),
     });
@@ -1227,20 +1390,18 @@ mamba.post("/admin/annual-requests/:id/approve", async (req, res) => {
     const admin = await requireMambaAdmin(req, res);
     if (!admin) return;
     const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
-    const row = await db.transaction(async (tx: any) => {
-      const current = (await tx.select().from(schema.mambaAnnualRequests)
-        .where(eq(schema.mambaAnnualRequests.id, req.params.id)).limit(1))[0] as any;
-      if (!current) throw new MambaError("Annual request not found.", 404);
-      if (current.status !== "pending") throw new MambaError(`Request is already ${current.status}.`, 409);
-      const updated = (await tx.update(schema.mambaAnnualRequests).set({
-        status: "approved", reviewedAt: new Date(), reviewedBy: admin.userId, reviewNote: note || null, updatedAt: new Date(),
-      }).where(eq(schema.mambaAnnualRequests.id, current.id)).returning())[0];
-      await writeAuditLog(tx, admin, "mamba_annual_approve", {
-        userId: current.userId, id: current.id, type: "mamba_annual_request",
-      }, note, { packageId: current.packageId });
-      return updated;
+    // MAMBA ROBOT v2: the admin may approve at a price they set
+    // (approved_price_usd); activation charges that price when set.
+    const { request, approved_price_usd } = await mambaAdminDecideAnnualRequest(admin, req.params.id, "approve", {
+      approvedPriceUsd: req.body?.approved_price_usd ?? req.body?.approvedPriceUsd,
+      note,
     });
-    res.json({ request: out(row as any), note: "Approved. Activate it from this request to charge 12 x the monthly price and start the 365-day subscription." });
+    res.json({
+      request: out(request as any),
+      note: approved_price_usd !== null
+        ? `Approved at $${Number(approved_price_usd).toLocaleString("en-US")}. Activate it from this request to charge that price and start the 365-day subscription.`
+        : "Approved. Activate it from this request to charge 12 x the monthly price and start the 365-day subscription.",
+    });
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
@@ -1249,20 +1410,8 @@ mamba.post("/admin/annual-requests/:id/decline", async (req, res) => {
     const admin = await requireMambaAdmin(req, res);
     if (!admin) return;
     const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
-    const row = await db.transaction(async (tx: any) => {
-      const current = (await tx.select().from(schema.mambaAnnualRequests)
-        .where(eq(schema.mambaAnnualRequests.id, req.params.id)).limit(1))[0] as any;
-      if (!current) throw new MambaError("Annual request not found.", 404);
-      if (current.status !== "pending") throw new MambaError(`Request is already ${current.status}.`, 409);
-      const updated = (await tx.update(schema.mambaAnnualRequests).set({
-        status: "declined", reviewedAt: new Date(), reviewedBy: admin.userId, reviewNote: note || null, updatedAt: new Date(),
-      }).where(eq(schema.mambaAnnualRequests.id, current.id)).returning())[0];
-      await writeAuditLog(tx, admin, "mamba_annual_decline", {
-        userId: current.userId, id: current.id, type: "mamba_annual_request",
-      }, note, { packageId: current.packageId });
-      return updated;
-    });
-    res.json({ request: out(row as any) });
+    const { request } = await mambaAdminDecideAnnualRequest(admin, req.params.id, "decline", { note });
+    res.json({ request: out(request as any) });
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
@@ -1281,7 +1430,12 @@ mamba.post("/admin/annual-requests/:id/activate", async (req, res) => {
     const pkg = (await db.select().from(schema.mambaPackages)
       .where(eq(schema.mambaPackages.id, request.packageId)).limit(1))[0] as any;
     if (!pkg) { res.status(404).json({ error: "Package not found." }); return; }
-    const annualPriceUsd = Number(pkg.priceUsd) * 12;
+    // MAMBA ROBOT v2: charge the admin-set approved price when one was set,
+    // else 12 x the monthly price (the v1 behaviour).
+    const annualPriceUsd = request.approvedPriceUsd ? Number(request.approvedPriceUsd) : Number(pkg.priceUsd) * 12;
+    const priceLabel = request.approvedPriceUsd
+      ? `$${annualPriceUsd.toLocaleString("en-US")} (admin-approved price)`
+      : `12 x $${Number(pkg.priceUsd).toLocaleString("en-US")}`;
     const priceUnits = decimalUnits(annualPriceUsd, "Annual price", { positive: true });
     const result = await db.transaction(async (tx: any) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${request.userId}))`);
@@ -1292,7 +1446,7 @@ mamba.post("/admin/annual-requests/:id/activate", async (req, res) => {
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
       const balances = await chargeWallet(tx, request.userId, priceUnits, {
-        description: `Mamba Robot annual: ${pkg.name} (12 x $${Number(pkg.priceUsd).toLocaleString("en-US")})`,
+        description: `Mamba Robot annual: ${pkg.name} (${priceLabel})`,
         reference: request.id,
         idempotencyKey,
         metadata: { packageId: pkg.id, packageName: pkg.name, mambaType: "annual" },
@@ -1304,11 +1458,12 @@ mamba.post("/admin/annual-requests/:id/activate", async (req, res) => {
         isAnnual: true, annualRequestId: request.id,
         tradesPerDay: pkg.tradesPerDay, maxDailyVolumeUsd: String(pkg.maxDailyVolumeUsd),
         activatedAt: now, expiresAt,
+        term: "ANNUAL", chargedAmount: String(annualPriceUsd),
       }).returning())[0];
       await tx.insert(schema.mambaSubscriptionTransactions).values({
         id: crypto.randomUUID(), userId: request.userId, subscriptionId: subscription.id,
         type: "annual", amount: String(annualPriceUsd), currency: "USD", status: "completed",
-        idempotencyKey, metadata: { packageId: pkg.id, packageName: pkg.name, annualRequestId: request.id },
+        idempotencyKey, metadata: { packageId: pkg.id, packageName: pkg.name, annualRequestId: request.id, term: "ANNUAL" },
       });
       await tx.update(schema.mambaAnnualRequests).set({
         activatedSubscriptionId: subscription.id, updatedAt: now,
@@ -1353,83 +1508,22 @@ mamba.get("/admin/packages", async (req, res) => {
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
-function parsePackageBody(body: Record<string, unknown>) {
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  const price = body.price_usd ?? body.priceUsd;
-  const tradesPerDay = Number(body.trades_per_day ?? body.tradesPerDay);
-  const durationDays = Number(body.duration_days ?? body.durationDays ?? 30);
-  const maxDailyVolumeUsd = body.max_daily_volume_usd ?? body.maxDailyVolumeUsd;
-  const patch: Record<string, unknown> = {};
-  if (name) patch.name = name;
-  if (price !== undefined) {
-    decimalUnits(price, "Package price", { positive: true });
-    patch.priceUsd = String(Number(price));
-  }
-  if (Number.isFinite(tradesPerDay)) {
-    if (tradesPerDay < 0 || tradesPerDay > 1000) throw new MambaError("Daily trades must be between 0 and 1000.");
-    patch.tradesPerDay = Math.floor(tradesPerDay);
-  }
-  if (Number.isFinite(durationDays)) {
-    if (durationDays < 1 || durationDays > 3650) throw new MambaError("Duration must be between 1 and 3650 days.");
-    patch.durationDays = Math.floor(durationDays);
-  }
-  if (maxDailyVolumeUsd !== undefined) patch.maxDailyVolumeUsd = String(Number(maxDailyVolumeUsd));
-  if (typeof body.description === "string") patch.description = body.description.trim();
-  if (Array.isArray(body.asset_categories)) patch.assetCategories = body.asset_categories;
-  if (Array.isArray(body.assetCategories)) patch.assetCategories = body.assetCategories;
-  if (typeof body.strategy_access_level === "string") patch.strategyAccessLevel = body.strategy_access_level.trim();
-  if (typeof body.strategyAccessLevel === "string") patch.strategyAccessLevel = body.strategyAccessLevel.trim();
-  if (Array.isArray(body.risk_features)) patch.riskFeatures = body.risk_features;
-  if (Array.isArray(body.riskFeatures)) patch.riskFeatures = body.riskFeatures;
-  if (Number.isFinite(Number(body.trade_history_days ?? body.tradeHistoryDays))) {
-    patch.tradeHistoryDays = Math.floor(Number(body.trade_history_days ?? body.tradeHistoryDays));
-  }
-  if (typeof body.priority_execution === "string") patch.priorityExecution = body.priority_execution.trim();
-  if (typeof body.priorityExecution === "string") patch.priorityExecution = body.priorityExecution.trim();
-  if (Array.isArray(body.features)) patch.features = body.features;
-  if (Number.isFinite(Number(body.sort_order ?? body.sortOrder))) {
-    patch.sortOrder = Math.floor(Number(body.sort_order ?? body.sortOrder));
-  }
-  if (typeof body.is_active === "boolean") patch.isActive = body.is_active;
-  if (typeof body.isActive === "boolean") patch.isActive = body.isActive;
-  return patch;
-}
+/* ------------------------------------------------------------------ */
+/* Admin: packages — READ-ONLY in MAMBA ROBOT v2                         */
+/* The 50-package catalogue is fixed by the product spec. Package writes */
+/* (create / update / archive / restore) are rejected; the GET endpoints */
+/* above stay as the read-only catalogue.                                */
+/* ------------------------------------------------------------------ */
+
+const catalogueReadOnly = (_req: Request, res: Response) => {
+  res.status(403).json({ error: "The Mamba package catalogue is read-only.", code: "CATALOGUE_READ_ONLY" });
+};
 
 mamba.post("/admin/packages", async (req, res) => {
   try {
     const admin = await requireMambaAdmin(req, res);
     if (!admin) return;
-    const patch = parsePackageBody(req.body ?? {});
-    const name = String(patch.name ?? "").trim();
-    if (!name) { res.status(400).json({ error: "A package name is required." }); return; }
-    if (patch.priceUsd === undefined || patch.tradesPerDay === undefined) {
-      res.status(400).json({ error: "Package price and daily trades are required." });
-      return;
-    }
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    const maxSort = (await db.select({ m: sql<number>`coalesce(max(${schema.mambaPackages.sortOrder}), 0)::int` }).from(schema.mambaPackages))[0]?.m ?? 0;
-    const row = await db.transaction(async (tx: any) => {
-      const created = (await tx.insert(schema.mambaPackages).values({
-        id: `mamba-${slug}`,
-        name, slug,
-        description: typeof patch.description === "string" ? patch.description : null,
-        priceUsd: String(patch.priceUsd),
-        durationDays: Number(patch.durationDays ?? 30),
-        tradesPerDay: Number(patch.tradesPerDay),
-        maxDailyVolumeUsd: String(patch.maxDailyVolumeUsd ?? Number(patch.priceUsd) * 2),
-        assetCategories: (patch.assetCategories as string[]) ?? ["Forex majors"],
-        strategyAccessLevel: String(patch.strategyAccessLevel ?? "starter"),
-        riskFeatures: (patch.riskFeatures as string[]) ?? ["Stop-loss protection"],
-        tradeHistoryDays: Number(patch.tradeHistoryDays ?? 30),
-        priorityExecution: String(patch.priorityExecution ?? "standard"),
-        features: (patch.features as string[]) ?? ["Automated trading access"],
-        sortOrder: maxSort + 1,
-        isActive: true, isArchived: false,
-      }).returning())[0];
-      await writeAuditLog(tx, admin, "mamba_package_create", { id: created.id, type: "mamba_package" }, null, { name, price: patch.priceUsd });
-      return created;
-    });
-    res.status(201).json({ package: out(row as any) });
+    catalogueReadOnly(req, res);
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
@@ -1437,20 +1531,7 @@ mamba.patch("/admin/packages/:id", async (req, res) => {
   try {
     const admin = await requireMambaAdmin(req, res);
     if (!admin) return;
-    const patch = parsePackageBody(req.body ?? {});
-    if (!Object.keys(patch).length) { res.status(400).json({ error: "No package fields were provided." }); return; }
-    const row = await db.transaction(async (tx: any) => {
-      const current = (await tx.select().from(schema.mambaPackages)
-        .where(eq(schema.mambaPackages.id, req.params.id)).limit(1))[0] as any;
-      if (!current) throw new MambaError("Package not found.", 404);
-      const updated = (await tx.update(schema.mambaPackages).set({ ...patch, updatedAt: new Date() } as any)
-        .where(eq(schema.mambaPackages.id, current.id)).returning())[0];
-      // Package edits never rewrite existing subscriptions: subscriptions
-      // snapshot package fields at purchase time.
-      await writeAuditLog(tx, admin, "mamba_package_update", { id: current.id, type: "mamba_package" }, null, { changes: Object.keys(patch) });
-      return updated;
-    });
-    res.json({ package: out(row as any) });
+    catalogueReadOnly(req, res);
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
@@ -1458,16 +1539,7 @@ mamba.post("/admin/packages/:id/archive", async (req, res) => {
   try {
     const admin = await requireMambaAdmin(req, res);
     if (!admin) return;
-    const row = await db.transaction(async (tx: any) => {
-      const current = (await tx.select().from(schema.mambaPackages)
-        .where(eq(schema.mambaPackages.id, req.params.id)).limit(1))[0] as any;
-      if (!current) throw new MambaError("Package not found.", 404);
-      const updated = (await tx.update(schema.mambaPackages).set({ isArchived: true, isActive: false, updatedAt: new Date() })
-        .where(eq(schema.mambaPackages.id, current.id)).returning())[0];
-      await writeAuditLog(tx, admin, "mamba_package_archive", { id: current.id, type: "mamba_package" }, null, {});
-      return updated;
-    });
-    res.json({ package: out(row as any) });
+    catalogueReadOnly(req, res);
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
@@ -1475,16 +1547,7 @@ mamba.post("/admin/packages/:id/restore", async (req, res) => {
   try {
     const admin = await requireMambaAdmin(req, res);
     if (!admin) return;
-    const row = await db.transaction(async (tx: any) => {
-      const current = (await tx.select().from(schema.mambaPackages)
-        .where(eq(schema.mambaPackages.id, req.params.id)).limit(1))[0] as any;
-      if (!current) throw new MambaError("Package not found.", 404);
-      const updated = (await tx.update(schema.mambaPackages).set({ isArchived: false, isActive: true, updatedAt: new Date() })
-        .where(eq(schema.mambaPackages.id, current.id)).returning())[0];
-      await writeAuditLog(tx, admin, "mamba_package_restore", { id: current.id, type: "mamba_package" }, null, {});
-      return updated;
-    });
-    res.json({ package: out(row as any) });
+    catalogueReadOnly(req, res);
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
@@ -1598,6 +1661,241 @@ mamba.get("/admin/export/trades", async (req, res) => {
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", `attachment; filename="mamba-trades-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(lines.join("\n"));
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: MAMBA ROBOT v2 — runs, targets, trade records, settings      */
+/* Every action requires a reason (>= 3 chars) and writes an audit row.*/
+/* ------------------------------------------------------------------ */
+
+/** Activate runs for a subscription (direction set once: increase=BUY, decrease=SELL). */
+mamba.post("/admin/subscriptions/:id/runs", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const result = await mambaAdminSetRuns(
+      { userId: admin.userId, profileEmail: admin.profileEmail },
+      req.params.id,
+      req.body?.direction,
+      req.body?.reason,
+    );
+    res.json({ subscription: out(result.subscription as any), already_active: (result as any).already_active ?? false });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** Stop runs for a subscription (open trades keep running to their 24h close). */
+mamba.post("/admin/subscriptions/:id/runs/stop", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const result = await mambaAdminStopRuns(
+      { userId: admin.userId, profileEmail: admin.profileEmail },
+      req.params.id,
+      req.body?.reason,
+    );
+    res.json({ subscription: out(result.subscription as any), already_stopped: (result as any).already_stopped ?? false });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** The Target window: one subscriber's open trades, one by one, with live prices/results. */
+mamba.get("/admin/subscriptions/:userId/open-trades", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const targetUserId = req.params.userId;
+    const subscription = (await db.select().from(schema.mambaSubscriptions)
+      .where(and(
+        eq(schema.mambaSubscriptions.userId, targetUserId),
+        eq(schema.mambaSubscriptions.status, "active"),
+      )).orderBy(desc(schema.mambaSubscriptions.activatedAt)).limit(1))[0] as any;
+    if (!subscription) {
+      res.status(404).json({ error: "No active subscription found for this user." });
+      return;
+    }
+    const rows = await db.select().from(schema.mambaTradeRecords)
+      .where(and(
+        eq(schema.mambaTradeRecords.subscriptionId, subscription.id),
+        eq(schema.mambaTradeRecords.status, "EXECUTING"),
+      )).orderBy(asc(schema.mambaTradeRecords.seq));
+    const profile = (await db.select().from(schema.profiles).where(eq(schema.profiles.id, targetUserId)).limit(1))[0] as any;
+    res.json({
+      subscription: out(subscription),
+      user: profile ? {
+        id: profile.id,
+        full_name: [profile.first_name, profile.last_name].filter(Boolean).join(" ") || profile.username || null,
+        email: profile.email ?? null,
+      } : null,
+      runs_active: Boolean(subscription.runsActive),
+      flow_direction: subscription.flowDirection ?? null,
+      open_trades: await Promise.all(rows.map((r: any) => enrichTradeRecord(r))),
+      can_open_today: Boolean(subscription.runsActive) && rows.length === 0,
+    });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** "Open today's trades" — opens the day's trades immediately when runs are active and none are open. */
+mamba.post("/admin/subscriptions/:userId/open-today", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    if (reason.length < 3) {
+      res.status(400).json({ error: "A reason of at least 3 characters is required for this admin action.", code: "REASON_REQUIRED" });
+      return;
+    }
+    const targetUserId = req.params.userId;
+    const subscription = (await db.select().from(schema.mambaSubscriptions)
+      .where(and(
+        eq(schema.mambaSubscriptions.userId, targetUserId),
+        eq(schema.mambaSubscriptions.status, "active"),
+      )).orderBy(desc(schema.mambaSubscriptions.activatedAt)).limit(1))[0] as any;
+    if (!subscription) {
+      res.status(404).json({ error: "No active subscription found for this user." });
+      return;
+    }
+    const result = await mambaOpenDailyTrades(subscription.id, {
+      type: "admin", adminId: admin.userId, adminEmail: admin.profileEmail, reason,
+    });
+    res.status(201).json({
+      opened: await Promise.all(result.opened.map((r: any) => enrichTradeRecord(r))),
+      already_open: result.already_open,
+      trade_date: result.trade_date,
+      total_stake: (result as any).total_stake ?? 0,
+      skipped: (result as any).skipped ?? [],
+    });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** Set the take-profit target price for one open trade. */
+mamba.post("/admin/trade-records/:id/target", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const result = await mambaAdminSetTradeTarget(
+      { userId: admin.userId, profileEmail: admin.profileEmail },
+      req.params.id,
+      req.body?.target_price ?? req.body?.targetPrice,
+      req.body?.reason,
+    );
+    res.json({ trade: await enrichTradeRecord(result.trade) });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** Trades monitor: every robot trade record, with filters. */
+mamba.get("/admin/trade-records", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 25) || 25));
+    const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
+    const status = String(req.query.status ?? "").trim().toUpperCase();
+    const userId = String(req.query.user_id ?? "").trim();
+    const symbol = String(req.query.symbol ?? "").trim();
+    const conditions: any[] = [];
+    if (status) conditions.push(eq(schema.mambaTradeRecords.status, status));
+    if (userId) conditions.push(eq(schema.mambaTradeRecords.userId, userId));
+    if (symbol) conditions.push(eq(schema.mambaTradeRecords.assetSymbol, symbol));
+    const rows = await db.select().from(schema.mambaTradeRecords)
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(schema.mambaTradeRecords.openedAt)).limit(limit).offset(offset);
+    const total = await db.select({ n: sql<number>`count(*)::int` }).from(schema.mambaTradeRecords)
+      .where(conditions.length ? and(...conditions) : undefined);
+    res.json({ trades: await Promise.all(rows.map((r: any) => enrichTradeRecord(r))), total: total[0]?.n ?? 0, limit, offset });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** CSV export of the robot trade records (MB-1000, MB-1001, ...). */
+mamba.get("/admin/export/trade-records", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const status = String(req.query.status ?? "").trim().toUpperCase();
+    const userId = String(req.query.user_id ?? "").trim();
+    const conditions: any[] = [];
+    if (status) conditions.push(eq(schema.mambaTradeRecords.status, status));
+    if (userId) conditions.push(eq(schema.mambaTradeRecords.userId, userId));
+    const rows = await db.select().from(schema.mambaTradeRecords)
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(schema.mambaTradeRecords.openedAt)).limit(5000);
+    const header = ["provider_trade_id", "user_id", "subscription_id", "asset_symbol", "asset_name", "asset_category", "direction", "trade_date", "status", "stake_amount", "score_at_open", "score_label_at_open", "target_price", "opening_price", "closing_price", "result_amount", "fees", "price_source", "opened_at", "closed_at"];
+    const lines = [header.join(",")];
+    for (const r of rows as any[]) {
+      lines.push(header.map((h) => csvCell(r[h] ?? "")).join(","));
+    }
+    await db.insert(schema.mambaAuditLogs).values({
+      id: crypto.randomUUID(), adminId: admin.userId ?? "unknown", adminEmail: admin.profileEmail,
+      action: "mamba_export_trade_records", targetUserId: userId || null, targetId: null, targetType: "mamba_trade_records",
+      reason: null, details: { rows: rows.length, status: status || null },
+    });
+    res.setHeader("Content-Type", "text/csv");
+    res.setHeader("Content-Disposition", `attachment; filename="mamba-trade-records-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(lines.join("\n"));
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** Robot settings (single row). */
+mamba.get("/admin/settings", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const settings = await getMambaRobotSettings();
+    res.json({ settings: outV2(settings as any), execution_configured: isMambaExecutionConfigured() });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** Update robot settings (subscriptions on/off, pause all trading). Confirmation lives in the UI. */
+mamba.patch("/admin/settings", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const result = await mambaAdminUpdateSettings(
+      { userId: admin.userId, profileEmail: admin.profileEmail },
+      req.body ?? {},
+      req.body?.reason,
+    );
+    res.json({ settings: outV2(result.settings as any) });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** v2 audit log (every admin action with admin, target user, action, reason, time). */
+mamba.get("/admin/audit", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 50) || 50));
+    const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
+    const action = String(req.query.action ?? "").trim();
+    const targetUserId = String(req.query.target_user_id ?? "").trim();
+    const conditions: any[] = [];
+    if (action) conditions.push(eq(schema.mambaAdminAudit.action, action));
+    if (targetUserId) conditions.push(eq(schema.mambaAdminAudit.targetUserId, targetUserId));
+    const rows = await db.select().from(schema.mambaAdminAudit)
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(schema.mambaAdminAudit.createdAt)).limit(limit).offset(offset);
+    const total = await db.select({ n: sql<number>`count(*)::int` }).from(schema.mambaAdminAudit)
+      .where(conditions.length ? and(...conditions) : undefined);
+    res.json({ logs: rows.map((r: any) => out(r)), total: total[0]?.n ?? 0, limit, offset });
+  } catch (error) { mambaErrorHandler(error, req, res); }
+});
+
+/** Settle all due robot trades now (the scheduled sweep hits this endpoint). */
+mamba.post("/admin/settle", async (req, res) => {
+  try {
+    const admin = await requireMambaAdmin(req, res);
+    if (!admin) return;
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    if (reason.length < 3) {
+      res.status(400).json({ error: "A reason of at least 3 characters is required for this admin action.", code: "REASON_REQUIRED" });
+      return;
+    }
+    const result = await mambaSettleTrades({ limit: Number(req.body?.limit ?? 200) });
+    await db.insert(schema.mambaAuditLogs).values({
+      id: crypto.randomUUID(), adminId: admin.userId ?? "unknown", adminEmail: admin.profileEmail,
+      action: "mamba_settle_sweep", targetUserId: null, targetId: null, targetType: "mamba_trade_records",
+      reason, details: { settled: result.settled, held: result.held, skipped: result.skipped },
+    });
+    res.json(result);
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
