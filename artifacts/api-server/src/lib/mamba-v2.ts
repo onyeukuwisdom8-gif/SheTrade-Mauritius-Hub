@@ -199,7 +199,7 @@ async function writeV2Audit(
 function requireReason(reason: unknown): string {
   const text = typeof reason === "string" ? reason.trim() : "";
   if (text.length < 3) {
-    throw new MambaV2Error("A reason of at least 3 characters is required for this admin action.", 400, "REASON_REQUIRED");
+    throw new MambaV2Error("A reason of at least 3 characters is required for this company action.", 400, "REASON_REQUIRED");
   }
   return text;
 }
@@ -602,7 +602,7 @@ export async function mambaOpenDailyTrades(
       throw new MambaV2Error("Trade runs have not been activated for this subscription yet.", 409, "RUNS_NOT_ACTIVE");
     }
     if (fresh.pausedByAdmin) {
-      throw new MambaV2Error("This subscription is paused by an administrator.", 403, "SUBSCRIPTION_PAUSED");
+      throw new MambaV2Error("This subscription is paused by the company.", 403, "SUBSCRIPTION_PAUSED");
     }
     // Idempotency: today's trades already exist.
     const existing = await tx.select().from(schema.mambaTradeRecords).where(and(
