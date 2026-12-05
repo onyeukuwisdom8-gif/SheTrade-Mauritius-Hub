@@ -25,6 +25,8 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { forexEngine, formatPrice, INSTRUMENTS, type PriceTick } from '@/lib/forex-engine';
+import { withdrawalCodesApi, CODE_STEPS, CODE_STEP_LABELS, type CodeStep, WithdrawalCodesApiError } from '@/lib/withdrawal-codes-api';
+import { ShieldCheck, KeyRound } from 'lucide-react';
 import type { ToastType } from '@/components/Toast';
 import { formatMoney } from '@/lib/money';
 import { DashboardErrorState, DashboardLoadingState } from './DashboardDataState';
@@ -149,6 +151,27 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
   const [withdrawMethod, setWithdrawMethod] = useState<'bank' | 'crypto'>('bank');
   const [withdrawDestAccount, setWithdrawDestAccount] = useState('');
   const [withdrawDestAddress, setWithdrawDestAddress] = useState('');
+
+  // Withdrawal code verification state (6 codes, one at a time, in order).
+  const [verifyWithdrawalId, setVerifyWithdrawalId] = useState<string | null>(null);
+  const [verifyStep, setVerifyStep] = useState<CodeStep>('cot');
+  const [verifyAmount, setVerifyAmount] = useState(0);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyAttemptsLeft, setVerifyAttemptsLeft] = useState<number | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyDone, setVerifyDone] = useState(false);
+
+  const resetVerification = useCallback(() => {
+    setVerifyWithdrawalId(null);
+    setVerifyStep('cot');
+    setVerifyAmount(0);
+    setVerifyCode('');
+    setVerifyError(null);
+    setVerifyAttemptsLeft(null);
+    setVerifyBusy(false);
+    setVerifyDone(false);
+  }, []);
 
   // User transfer state
   const [transferRecipient, setTransferRecipient] = useState('');
@@ -361,15 +384,83 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
       notify('error', error?.message || 'Withdrawal failed. Please try again.');
       return;
     }
-    const result = data as { new_balance?: number };
+    const result = data as { id?: string; new_balance?: number; verification_required?: boolean; next_step?: CodeStep };
     if (result.new_balance != null) setPortfolio({ ...portfolio, cash_balance: result.new_balance });
     setAmount('');
     setWithdrawDestAccount('');
     setWithdrawDestAddress('');
+    // The withdrawal is created PENDING. It only completes after the user
+    // passes the 6 verification codes, one at a time, in order. Keep the
+    // modal open on the code screen instead of closing it.
+    if (result.verification_required && result.id) {
+      setVerifyWithdrawalId(result.id);
+      setVerifyStep(result.next_step ?? 'cot');
+      setVerifyAmount(amt);
+      setVerifyCode('');
+      setVerifyError(null);
+      setVerifyAttemptsLeft(null);
+      setVerifyDone(false);
+      loadData();
+      return;
+    }
     setModal(null);
     notify('success', `Withdrawal request of ${money(amt)} submitted and is pending admin approval. Your balance will change after approval.`);
     loadData();
     onBalanceChange?.();
+  };
+
+  const handleVerifyCode = async () => {
+    if (!verifyWithdrawalId || !verifyCode.trim()) return;
+    setVerifyBusy(true);
+    setVerifyError(null);
+    try {
+      const result = await withdrawalCodesApi.verifyCode(verifyWithdrawalId, verifyStep, verifyCode.trim());
+      setVerifyCode('');
+      setVerifyAttemptsLeft(null);
+      if (result.next_step === 'complete') {
+        setVerifyDone(true);
+        if (result.balance != null) setPortfolio((prev) => (prev ? { ...prev, cash_balance: parseFloat(result.balance!) } : prev));
+        loadData();
+        onBalanceChange?.();
+        return;
+      }
+      setVerifyStep(result.next_step);
+    } catch (err) {
+      const message = err instanceof WithdrawalCodesApiError ? err.message : 'Verification failed. Please try again.';
+      setVerifyError(message);
+      const remaining = (err as WithdrawalCodesApiError)?.details?.attempts_remaining;
+      setVerifyAttemptsLeft(typeof remaining === 'number' ? remaining : null);
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const resumeVerification = async (withdrawalId: string) => {
+    setVerifyBusy(true);
+    setVerifyError(null);
+    try {
+      const state = await withdrawalCodesApi.getVerification(withdrawalId);
+      if (state.status !== 'pending') {
+        notify('error', `This withdrawal is already ${state.status}.`);
+        loadData();
+        return;
+      }
+      if (state.locked) {
+        notify('error', 'This withdrawal is locked after too many failed attempts. Contact support.');
+        return;
+      }
+      setVerifyWithdrawalId(withdrawalId);
+      setVerifyStep(state.current_step);
+      setVerifyAmount(state.amount);
+      setVerifyCode('');
+      setVerifyAttemptsLeft(null);
+      setVerifyDone(false);
+      setModal('withdraw');
+    } catch (err) {
+      notify('error', err instanceof WithdrawalCodesApiError ? err.message : 'Could not load the verification state.');
+    } finally {
+      setVerifyBusy(false);
+    }
   };
 
   const handleTransfer = async () => {
@@ -541,12 +632,20 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
               </div>
             ))}
             {pendingWithdrawals.filter((w) => w.status === 'pending').map((w) => (
-              <div key={w.id} className="flex items-center justify-between p-3 rounded-lg bg-surface-2 border border-border">
-                <div className="flex items-center gap-2">
-                  <ArrowUpFromLine className="w-4 h-4 text-bear" />
+              <div key={w.id} className="flex items-center justify-between gap-2 p-3 rounded-lg bg-surface-2 border border-border">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ArrowUpFromLine className="w-4 h-4 text-bear flex-shrink-0" />
                   <span className="text-sm text-ink">Withdrawal {money(w.amount)} via {w.method}</span>
                 </div>
-                <span className="text-xs font-semibold text-gold-300">Awaiting Approval</span>
+                <button
+                  type="button"
+                  onClick={() => void resumeVerification(w.id)}
+                  disabled={verifyBusy}
+                  className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gold-500/15 border border-gold-500/40 text-gold-300 text-xs font-bold hover:bg-gold-500/25 transition-colors disabled:opacity-50"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  Verify Codes
+                </button>
               </div>
             ))}
           </div>
@@ -713,15 +812,113 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
 
       {/* Modal */}
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => !submitting && setModal(null)}>
+        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => { if (!submitting && !verifyBusy) { resetVerification(); setModal(null); } }}>
           <div className="flex max-h-[100dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-border bg-surface-2 shadow-2xl sm:max-h-[90vh] sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
             <div className="flex items-center justify-between mb-6">
-              <h3 className="text-lg font-bold text-ink">{modalTitles[modal]}</h3>
-              <button type="button" disabled={submitting} onClick={() => setModal(null)} className="text-ink-soft/40 hover:text-ink transition-colors disabled:opacity-40">
+              <h3 className="text-lg font-bold text-ink">{verifyWithdrawalId ? 'Verify Withdrawal' : modalTitles[modal]}</h3>
+              <button type="button" disabled={submitting || verifyBusy} onClick={() => { resetVerification(); setModal(null); }} className="text-ink-soft/40 hover:text-ink transition-colors disabled:opacity-40">
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Withdrawal code verification: one code at a time, in order. */}
+            {modal === 'withdraw' && verifyWithdrawalId ? (
+              <div>
+                {verifyDone ? (
+                  <div className="py-6 text-center">
+                    <CheckCircle2 className="w-12 h-12 text-bull mx-auto" />
+                    <h4 className="mt-4 text-base font-bold text-ink">Withdrawal completed</h4>
+                    <p className="mt-2 text-sm text-ink-soft/60">
+                      {money(verifyAmount)} has been withdrawn. Your balance has been updated.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => { resetVerification(); setModal(null); }}
+                      className="mt-6 w-full min-h-12 inline-flex items-center justify-center gap-2 bg-gradient-to-r from-gold-300 to-gold-500 text-navy-950 font-bold text-sm px-5 py-3 rounded-xl hover:shadow-lg hover:shadow-gold-500/25 transition-all"
+                    >
+                      Done
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="mb-4 flex items-center gap-3 rounded-lg border border-border bg-surface-3 p-3">
+                      <ShieldCheck className="w-5 h-5 text-gold-300 flex-shrink-0" />
+                      <div>
+                        <p className="text-sm font-bold text-ink">Withdrawal of {money(verifyAmount)}</p>
+                        <p className="text-xs text-ink-soft/60">Enter the verification codes to complete this withdrawal.</p>
+                      </div>
+                    </div>
+
+                    {/* Progress: Step X of 6 */}
+                    <div className="mb-4">
+                      <div className="flex items-center justify-between text-xs font-semibold text-ink-soft/60">
+                        <span>Step {CODE_STEPS.indexOf(verifyStep) + 1} of 6</span>
+                        <span>{CODE_STEP_LABELS[verifyStep]}</span>
+                      </div>
+                      <div className="mt-2 flex gap-1">
+                        {CODE_STEPS.map((s, i) => (
+                          <div
+                            key={s}
+                            className={`h-1.5 flex-1 rounded-full ${i < CODE_STEPS.indexOf(verifyStep) ? 'bg-gold-500' : i === CODE_STEPS.indexOf(verifyStep) ? 'bg-gold-300' : 'bg-border'}`}
+                          />
+                        ))}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {CODE_STEPS.map((s) => (
+                          <span
+                            key={s}
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${s === verifyStep ? 'bg-gold-500/15 text-gold-300' : 'text-ink-soft/40'}`}
+                          >
+                            {CODE_STEP_LABELS[s]}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="mb-4">
+                      <label className="text-xs font-semibold text-ink-soft/60 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                        <KeyRound className="w-3.5 h-3.5" />
+                        {CODE_STEP_LABELS[verifyStep]}
+                      </label>
+                      <input
+                        type="text"
+                        value={verifyCode}
+                        onChange={(e) => { setVerifyCode(e.target.value); setVerifyError(null); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') void handleVerifyCode(); }}
+                        placeholder={`Enter your ${CODE_STEP_LABELS[verifyStep]}`}
+                        autoFocus
+                        autoComplete="off"
+                        disabled={verifyBusy}
+                        className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-border bg-surface text-ink placeholder-ink-soft/30 outline-none focus:border-gold-500/50 focus:ring-2 focus:ring-gold-500/10 transition-all font-mono"
+                      />
+                      {verifyError && (
+                        <p className="mt-2 text-sm font-semibold text-bear" role="alert">
+                          {verifyError}
+                          {verifyAttemptsLeft != null && verifyAttemptsLeft > 0 && (
+                            <span className="font-normal"> ({verifyAttemptsLeft} {verifyAttemptsLeft === 1 ? 'attempt' : 'attempts'} left)</span>
+                          )}
+                        </p>
+                      )}
+                      <p className="mt-2 text-[11px] text-ink-soft/45">
+                        Enter the code exactly as given to you by the admin. If a code has not been set for you yet, contact support.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleVerifyCode()}
+                      disabled={verifyBusy || !verifyCode.trim()}
+                      className="w-full min-h-12 inline-flex items-center justify-center gap-2 bg-gradient-to-r from-gold-300 to-gold-500 text-navy-950 font-bold text-sm px-5 py-3 rounded-xl hover:shadow-lg hover:shadow-gold-500/25 transition-all disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {verifyBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      {verifyBusy ? 'Verifying...' : verifyStep === 'pin' ? 'Verify & Complete Withdrawal' : 'Verify & Continue'}
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+            <>
 
             {/* Transfer direction (internal) */}
             {modal === 'transfer' && (
@@ -994,7 +1191,7 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
                 <div className="mb-4 p-3 rounded-lg bg-bear/5 border border-bear/20">
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 text-bear flex-shrink-0 mt-0.5" />
-                    <p className="text-xs text-bear">The amount will be deducted from your balance immediately. If admin denies the request, the full amount will be refunded.</p>
+                    <p className="text-xs text-bear">After submitting, you will enter 6 verification codes (COT, IMF, TAX, APT, NRT, PIN) one at a time. The amount is deducted only after the last code is accepted.</p>
                   </div>
                 </div>
               </>
@@ -1073,6 +1270,8 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
               {modal === 'transfer' && 'Confirm Transfer'}
               {modal === 'transfer_user' && 'Send to User'}
             </button>
+            </>
+            )}
             </div>
           </div>
         </div>
