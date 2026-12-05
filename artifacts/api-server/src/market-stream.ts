@@ -117,6 +117,37 @@ export function getCurrentMarketPrice(symbol: string, userId?: string | null) {
   return roundPrice(normalized, getSymbolState(normalized, userId).price);
 }
 
+/**
+ * Recent price range for a symbol from the stream's retained candle history
+ * (~10 minutes: 120 x 5s candles). Used by MAMBA ROBOT v2 to score an asset
+ * by its position in its recent range.
+ *
+ * HONESTY: this range comes from the platform's internal market stream (a
+ * simulated feed — see MAMBA_V2_NOTES.md). It is the only price history the
+ * platform has, so a v2 score is only ever computed from it, and only for
+ * symbols the stream genuinely tracks. Returns null when the symbol has no
+ * state yet (no price has ever been read for it).
+ */
+export function getSymbolPriceRange(symbol: string) {
+  const normalized = normalizeMarketSymbol(symbol);
+  const state = symbolStates.get(streamStateKey(normalized, null));
+  if (!state || state.candles.length === 0) return null;
+  let high = -Infinity;
+  let low = Infinity;
+  for (const candle of state.candles) {
+    if (candle.high > high) high = candle.high;
+    if (candle.low < low) low = candle.low;
+  }
+  return {
+    symbol: normalized,
+    price: roundPrice(normalized, state.price),
+    high: roundPrice(normalized, high),
+    low: roundPrice(normalized, low),
+    candles: state.candles.length,
+    asOf: new Date().toISOString(),
+  };
+}
+
 /** Returns the server-authoritative executable quote for a scoped market. */
 export function getCurrentMarketQuote(symbol: string, userId?: string | null) {
   const normalized = normalizeMarketSymbol(symbol);
