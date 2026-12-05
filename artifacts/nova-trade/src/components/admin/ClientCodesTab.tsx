@@ -34,7 +34,7 @@ const CODE_FIELD: Record<CodeStep, keyof ClientCodes> = {
 
 interface Props {
   notify: (type: ToastType, message: string) => void;
-  /** All customers, loaded by the admin panel. Used as the pick list so the admin can set codes for any customer, including one with no codes yet. */
+  /** All customers, loaded by the company panel. Used as the pick list so the admin can set codes for any customer, including one with no codes yet. */
   users: Array<{ id: string; first_name: string; last_name: string; username: string; email: string }>;
 }
 
@@ -301,7 +301,7 @@ export default function ClientCodesTab({ notify, users }: Props) {
 
               <p className="mt-4 text-[11px] text-ink-soft/45">
                 Leave a field empty to clear that code. A customer cannot pass a step whose code is not set —
-                they will see “code not set by admin” until you set it.
+                they will see “code not set by company” until you set it.
               </p>
 
               {formError && (

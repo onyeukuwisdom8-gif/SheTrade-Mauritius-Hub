@@ -437,7 +437,7 @@ export default function MambaAdminTab({ notify }: Props) {
     if (!window.confirm(confirmText)) return;
     setSettingsBusy(true);
     try {
-      const result = await mambaApi.admin.updateSettings(patch, "Admin changed robot settings from the Controls view.");
+      const result = await mambaApi.admin.updateSettings(patch, "Company changed robot settings from the Controls view.");
       setSettings(result.settings);
       notify("success", "Mamba robot settings updated.");
       await loadOverview();
@@ -482,14 +482,14 @@ export default function MambaAdminTab({ notify }: Props) {
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-2 p-10 text-sm text-ink-soft/60">
-        <Loader2 className="h-5 w-5 animate-spin" /> Loading Mamba Robot admin…
+        <Loader2 className="h-5 w-5 animate-spin" /> Loading Mamba Robot company panel…
       </div>
     );
   }
   if (error && !overview) {
     return (
       <div className="rounded-2xl border border-bear/30 bg-bear/5 p-6 text-center">
-        <p className="font-bold text-ink">Mamba Robot admin is unavailable</p>
+        <p className="font-bold text-ink">Mamba Robot company panel is unavailable</p>
         <p className="mt-1 text-sm text-ink-soft/60">{error}</p>
         <button onClick={() => void loadAll()} className="mt-4 rounded-lg bg-gold-300 px-4 py-2 text-sm font-bold text-navy-950">Retry</button>
       </div>
@@ -1009,7 +1009,7 @@ export default function MambaAdminTab({ notify }: Props) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-ink-soft/60">
               {packages.length} packages. The catalogue is read-only — packages cannot be created, edited, archived,
-              or restored from the admin panel. Subscriptions snapshot package details at purchase time.
+              or restored from the company panel. Subscriptions snapshot package details at purchase time.
             </p>
             <span className="rounded-full bg-gold-500/15 px-3 py-1 text-xs font-bold text-gold-300">READ-ONLY</span>
           </div>
@@ -1112,7 +1112,7 @@ export default function MambaAdminTab({ notify }: Props) {
           </div>
           <div className="rounded-2xl border border-bear/30 bg-bear/5 p-4 sm:p-5">
             <p className="flex items-center gap-2 font-bold text-ink"><ShieldAlert className="h-5 w-5 text-bear" /> Global Mamba controls</p>
-            <p className="mt-1 text-sm text-ink-soft/60">Every change here is written to the immutable audit log with your admin identity, timestamp, and reason. Emergency actions ask for confirmation.</p>
+            <p className="mt-1 text-sm text-ink-soft/60">Every change here is written to the immutable audit log with your company identity, timestamp, and reason. Emergency actions ask for confirmation.</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {([
                 ["global_trading_paused", "Pause all Mamba trading", "Blocks new Mamba trades for everyone.", Pause],
@@ -1194,8 +1194,8 @@ export default function MambaAdminTab({ notify }: Props) {
       {view === "audit" && (
         <div className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
           <p className="text-sm text-ink-soft/60">
-            Immutable record of every Mamba admin intervention — administrator, action, target user, timestamp, and reason.
-            Entries cannot be edited or deleted from the admin panel.
+            Immutable record of every Mamba company intervention — company, action, target user, timestamp, and reason.
+            Entries cannot be edited or deleted from the company panel.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <input
@@ -1221,7 +1221,7 @@ export default function MambaAdminTab({ notify }: Props) {
                   <p className="text-xs text-ink-soft/50">{new Date(log.created_at).toLocaleString()}</p>
                 </div>
                 <p className="mt-0.5 text-xs text-ink-soft/60">
-                  Admin: {log.admin_email ?? log.admin_id} · Target user: {log.target_user_id ?? "—"}
+                  Company: {log.admin_email ?? log.admin_id} · Target user: {log.target_user_id ?? "—"}
                   {log.reason ? ` · Reason: ${log.reason}` : ""}
                 </p>
               </div>

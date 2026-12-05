@@ -444,7 +444,7 @@ export default function AdminPanel({ notify }: Props) {
       if (preflight.error || !preflight.data?.ok) {
         loadedForUserRef.current = null;
         setAdminAccessReady(false);
-        setAdminAccessError(preflight.error ?? { message: 'Administrator access could not be verified.' });
+        setAdminAccessError(preflight.error ?? { message: 'Company access could not be verified.' });
         return;
       }
       await Promise.all([
@@ -475,7 +475,7 @@ export default function AdminPanel({ notify }: Props) {
 
   const loadAdminSettings = useCallback(async () => {
     const { data, error } = await requestWithRetry(() => supabase.from('admin_settings').select('*'));
-    if (error) { notify('error', 'Could not load admin settings.'); return; }
+    if (error) { notify('error', 'Could not load company settings.'); return; }
     setAdminSettings((data ?? []) as AdminSetting[]);
   }, [notify, requestWithRetry]);
 
@@ -507,7 +507,7 @@ export default function AdminPanel({ notify }: Props) {
       if (!active) return;
       setAdminAccessChecking(false);
       if (preflight.error || !preflight.data?.ok) {
-        setAdminAccessError(preflight.error ?? { message: 'Administrator access could not be verified.' });
+        setAdminAccessError(preflight.error ?? { message: 'Company access could not be verified.' });
         setLoading(false);
         setConvLoading(false);
         return;
@@ -799,8 +799,8 @@ export default function AdminPanel({ notify }: Props) {
     const { error } = await rpcWithRetry<void>('admin_set_account_lock', {
       p_user_id: selectedCustomer.id,
       p_locked: isLocked,
-      p_message: isLocked ? 'Account suspended by administrator.' : '',
-      p_description: isLocked ? 'Administrator suspended account' : 'Administrator unsuspended account',
+      p_message: isLocked ? 'Account suspended by the company.' : '',
+      p_description: isLocked ? 'Company suspended account' : 'Company unsuspended account',
     });
     setLockSaving(false);
     if (error) {
@@ -812,13 +812,13 @@ export default function AdminPanel({ notify }: Props) {
     setSelectedCustomer(current => current ? {
       ...current,
       account_locked: isLocked,
-      account_lock_message: isLocked ? 'Account suspended by administrator.' : '',
+      account_lock_message: isLocked ? 'Account suspended by the company.' : '',
       status: isLocked ? 'SUSPENDED' : current.status === 'UNDER_REVIEW' ? 'UNDER_REVIEW' : 'ACTIVE',
     } : current);
     setCustomers(current => current.map(customer => customer.id === selectedCustomer.id ? {
       ...customer,
       account_locked: isLocked,
-      account_lock_message: isLocked ? 'Account suspended by administrator.' : '',
+      account_lock_message: isLocked ? 'Account suspended by the company.' : '',
       status: isLocked ? 'SUSPENDED' : customer.status === 'UNDER_REVIEW' ? 'UNDER_REVIEW' : 'ACTIVE',
     } : customer));
     loadCustomers();
@@ -1079,7 +1079,7 @@ export default function AdminPanel({ notify }: Props) {
     loadActivityLogs();
   };
 
-  // ===== Admin Notifications Handlers =====
+  // ===== Company Notifications Handlers =====
   const handleSaveNotification = async () => {
     if (!notifForm.title || !notifForm.body) return;
     setNotifSaving(true);
@@ -1121,13 +1121,13 @@ export default function AdminPanel({ notify }: Props) {
     setShowNotifForm(true);
   };
 
-  // ===== Admin Settings Handlers =====
+  // ===== Company Settings Handlers =====
   const handleSaveSettings = async () => {
     setSettingsSaving(true);
     const { error } = await rpcWithRetry<void>('admin_save_settings', { p_settings: settingsForm });
     setSettingsSaving(false);
-    if (error) { notify('error', 'Could not save admin settings.'); return; }
-    notify('success', 'Admin settings saved.');
+    if (error) { notify('error', 'Could not save company settings.'); return; }
+    notify('success', 'Company settings saved.');
     loadAdminSettings();
     loadActivityLogs();
   };
@@ -1178,7 +1178,7 @@ export default function AdminPanel({ notify }: Props) {
       items: [
         { id: 'reports', label: 'Reports', icon: FileText },
         { id: 'activity', label: 'Activity Logs', icon: Activity },
-        { id: 'settings', label: 'Admin Settings', icon: SettingsIcon },
+        { id: 'settings', label: 'Company Settings', icon: SettingsIcon },
       ],
     },
   ];
@@ -1247,7 +1247,7 @@ export default function AdminPanel({ notify }: Props) {
         </div>
         <h2 className="text-lg font-bold text-ink mb-2">Session Expired</h2>
         <p className="text-sm text-ink-soft/60 max-w-md mb-4">
-          Your session has expired or is no longer valid. Please sign in again to access the admin panel.
+          Your session has expired or is no longer valid. Please sign in again to access the company panel.
         </p>
       </div>
     );
@@ -1260,7 +1260,7 @@ export default function AdminPanel({ notify }: Props) {
           <Shield className="w-8 h-8 text-bear" />
         </div>
         <h2 className="text-lg font-bold text-ink mb-2">Access Denied</h2>
-        <p className="text-sm text-ink-soft/60">You do not have permission to view the admin panel.</p>
+        <p className="text-sm text-ink-soft/60">You do not have permission to view the company panel.</p>
       </div>
     );
   }
@@ -1273,17 +1273,17 @@ export default function AdminPanel({ notify }: Props) {
         </div>
         <h2 className="text-lg font-bold text-ink mb-2">
           {adminAccessError?.code === 'ADMIN_MFA_REQUIRED'
-            ? 'Administrator MFA required'
+            ? 'Company MFA required'
             : adminAccessChecking
-              ? 'Verifying administrator access'
-              : 'Administrator access unavailable'}
+              ? 'Verifying company access'
+              : 'Company access unavailable'}
         </h2>
         <p className="text-sm text-ink-soft/60 max-w-md">
           {adminAccessError?.code === 'ADMIN_MFA_REQUIRED'
-            ? 'Complete a recent verified second factor in Clerk before accessing sensitive administrator data.'
+            ? 'Complete a recent verified second factor in Clerk before accessing sensitive company data.'
             : adminAccessChecking
-              ? 'Sensitive Admin data will load only after the server confirms your current role and MFA state.'
-              : adminAccessError?.message ?? 'The server could not verify administrator access. No sensitive Admin requests were started.'}
+              ? 'Sensitive Company data will load only after the server confirms your current role and MFA state.'
+              : adminAccessError?.message ?? 'The server could not verify company access. No sensitive Company requests were started.'}
          </p>
          <button
            type="button"
@@ -1306,7 +1306,7 @@ export default function AdminPanel({ notify }: Props) {
             <Shield className="w-5 h-5 text-gold-300" />
           </div>
           <div>
-            <div className="text-sm font-bold text-ink">Admin Panel</div>
+            <div className="text-sm font-bold text-ink">Company Panel</div>
             <div className="text-xs text-ink-soft/50">SheTrade Premium Hub</div>
           </div>
         </div>
@@ -1331,7 +1331,7 @@ export default function AdminPanel({ notify }: Props) {
                   <Shield className="w-5 h-5 text-gold-300" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-ink">Admin Panel</div>
+                  <div className="text-sm font-bold text-ink">Company Panel</div>
                   <div className="text-xs text-ink-soft/50">SheTrade Premium Hub</div>
                 </div>
               </div>
@@ -2632,8 +2632,8 @@ export default function AdminPanel({ notify }: Props) {
             <div className="space-y-6">
               <div className="flex items-center justify-between flex-wrap gap-4">
                 <div>
-                  <h2 className="text-xl font-semibold text-ink">Admin Notifications</h2>
-                  <p className="text-sm text-ink-soft/60 mt-1">Publish announcements to all customers. Only admin can write; customers can only read published notifications.</p>
+                  <h2 className="text-xl font-semibold text-ink">Company Notifications</h2>
+                  <p className="text-sm text-ink-soft/60 mt-1">Publish announcements to all customers. Only the company can write; customers can only read published notifications.</p>
                 </div>
                 <button onClick={() => { setEditingNotifId(null); setNotifForm({ title: '', body: '', image_url: '', published: false }); setShowNotifForm(true); }}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-to-r from-gold-300 to-gold-500 text-navy-950 font-semibold text-sm hover:shadow-lg transition-all">
@@ -2729,7 +2729,7 @@ export default function AdminPanel({ notify }: Props) {
           {view === 'settings' && (
             <div className="space-y-6 max-w-2xl">
               <div>
-                <h2 className="text-xl font-semibold text-ink">Admin Settings</h2>
+                <h2 className="text-xl font-semibold text-ink">Company Settings</h2>
                 <p className="text-sm text-ink-soft/60 mt-1">Configure support contact details shown to customers when their account is locked.</p>
               </div>
 
@@ -2860,7 +2860,7 @@ export default function AdminPanel({ notify }: Props) {
             <div className="space-y-6">
               <div>
                 <h2 className="text-xl font-semibold text-ink">Activity / Audit Logs</h2>
-                <p className="text-sm text-ink-soft/60 mt-1">Complete audit trail of all admin actions.</p>
+                <p className="text-sm text-ink-soft/60 mt-1">Complete audit trail of all company actions.</p>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
@@ -2962,7 +2962,7 @@ export default function AdminPanel({ notify }: Props) {
                                 <div>
                                   <div className="font-medium text-ink flex items-center gap-2">
                                     {u.first_name} {u.last_name}
-                                    {u.is_admin && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gold-500/20 text-gold-300 font-bold">ADMIN</span>}
+                                    {u.is_admin && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gold-500/20 text-gold-300 font-bold">COMPANY</span>}
                                   </div>
                                   <div className="text-xs text-ink-soft/40 sm:hidden">{u.email}</div>
                                 </div>
@@ -3004,7 +3004,7 @@ export default function AdminPanel({ notify }: Props) {
                         <div>
                           <div className="text-lg font-bold text-ink flex items-center gap-2">
                             {userDetail.first_name} {userDetail.last_name}
-                            {userDetail.is_admin && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gold-500/20 text-gold-300 font-bold">ADMIN</span>}
+                            {userDetail.is_admin && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gold-500/20 text-gold-300 font-bold">COMPANY</span>}
                           </div>
                           <div className="text-sm text-ink-soft/50">{userDetail.email}</div>
                           <div className="text-xs text-ink-soft/40 mt-1">Joined {new Date(userDetail.created_at).toLocaleDateString()}</div>
@@ -3224,7 +3224,7 @@ export default function AdminPanel({ notify }: Props) {
                       convMessages.map(m => (
                         <div key={m.id} className={`flex ${m.from_admin ? 'justify-end' : 'justify-start'}`}>
                           <div className={`max-w-[75%] rounded-xl px-4 py-2.5 ${m.from_admin ? 'bg-gradient-to-r from-gold-300 to-gold-500 text-navy-950' : 'bg-surface-3 text-ink border border-border'}`}>
-                            <div className="text-xs font-bold mb-1 opacity-70">{m.from_admin ? 'Admin' : 'User'}</div>
+                            <div className="text-xs font-bold mb-1 opacity-70">{m.from_admin ? 'Company' : 'User'}</div>
                             <div className="text-sm leading-relaxed">{m.body}</div>
                             <div className={`text-[10px] mt-1 ${m.from_admin ? 'text-navy-950/50' : 'text-ink-soft/40'}`}>{new Date(m.created_at).toLocaleString()}</div>
                           </div>
@@ -3271,7 +3271,7 @@ export default function AdminPanel({ notify }: Props) {
                       <div className="flex items-center gap-3 pb-3 border-b border-border">
                         <input id="override-active" type="checkbox" checked={overrideForm.active} onChange={e => setOverrideForm({ ...overrideForm, active: e.target.checked })} className="w-4 h-4 accent-gold-500" />
                         <label htmlFor="override-active" className="text-sm font-medium text-ink">Override active</label>
-                        <span className="text-xs text-ink-soft/50">When on, admin values replace computed values on the user's dashboard. Top Total Balance is controlled independently.</span>
+                        <span className="text-xs text-ink-soft/50">When on, company values replace computed values on the user's dashboard. Top Total Balance is controlled independently.</span>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                         {[
@@ -3336,7 +3336,7 @@ export default function AdminPanel({ notify }: Props) {
                     <div><label className="block text-xs font-medium text-ink-soft/70 mb-1">Pip Size</label><input type="number" step="any" required value={instrumentForm.pipSize} onChange={e => setInstrumentForm({ ...instrumentForm, pipSize: e.target.value })} className="w-full bg-surface-3 border border-border rounded-lg px-3 py-2 text-sm text-ink font-mono" /></div>
                     <div><label className="block text-xs font-medium text-ink-soft/70 mb-1">Volatility</label><input type="number" step="any" required value={instrumentForm.volatility} onChange={e => setInstrumentForm({ ...instrumentForm, volatility: e.target.value })} className="w-full bg-surface-3 border border-border rounded-lg px-3 py-2 text-sm text-ink font-mono" /></div>
                     <div><label className="block text-xs font-medium text-ink-soft/70 mb-1">Sort Order</label><input type="number" value={instrumentForm.sortOrder} onChange={e => setInstrumentForm({ ...instrumentForm, sortOrder: e.target.value })} className="w-full bg-surface-3 border border-border rounded-lg px-3 py-2 text-sm text-ink font-mono" /></div>
-                    <div><label className="block text-xs font-medium text-ink-soft/70 mb-1">Admin Price (override)</label><input type="number" step="any" value={instrumentForm.adminPrice} onChange={e => setInstrumentForm({ ...instrumentForm, adminPrice: e.target.value })} placeholder="—" className="w-full bg-surface-3 border border-border rounded-lg px-3 py-2 text-sm text-ink font-mono" /></div>
+                    <div><label className="block text-xs font-medium text-ink-soft/70 mb-1">Company Price (override)</label><input type="number" step="any" value={instrumentForm.adminPrice} onChange={e => setInstrumentForm({ ...instrumentForm, adminPrice: e.target.value })} placeholder="—" className="w-full bg-surface-3 border border-border rounded-lg px-3 py-2 text-sm text-ink font-mono" /></div>
                     <div className="flex items-end gap-4">
                       <label className="flex items-center gap-2 text-xs font-medium text-ink-soft/70"><input type="checkbox" checked={instrumentForm.isVisible} onChange={e => setInstrumentForm({ ...instrumentForm, isVisible: e.target.checked })} className="w-4 h-4 accent-gold-500" />Visible</label>
                       <label className="flex items-center gap-2 text-xs font-medium text-ink-soft/70"><input type="checkbox" checked={instrumentForm.priceOverrideActive} onChange={e => setInstrumentForm({ ...instrumentForm, priceOverrideActive: e.target.checked })} className="w-4 h-4 accent-gold-500" />Price Override</label>

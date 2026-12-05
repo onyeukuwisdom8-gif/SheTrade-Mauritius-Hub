@@ -38,9 +38,9 @@ export default class AdminErrorBoundary extends Component<Props, State> {
           <div className="w-16 h-16 rounded-full bg-bear/10 flex items-center justify-center mb-4">
             <AlertTriangle className="w-8 h-8 text-bear" />
           </div>
-          <h2 className="text-lg font-bold text-ink mb-2">Admin panel failed to load</h2>
+          <h2 className="text-lg font-bold text-ink mb-2">Company panel failed to load</h2>
           <p className="text-sm text-ink-soft/60 max-w-md mb-4">
-            An unexpected error occurred while rendering the admin panel. Try reloading the section.
+            An unexpected error occurred while rendering the company panel. Try reloading the section.
           </p>
           {this.state.error && (
             <pre className="text-xs text-bear/70 bg-bear/5 border border-bear/20 rounded-lg p-3 max-w-lg overflow-auto mb-4 text-left">
