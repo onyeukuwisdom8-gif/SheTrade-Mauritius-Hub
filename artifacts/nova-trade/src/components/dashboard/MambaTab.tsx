@@ -344,7 +344,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
     setDepositBusy(true);
     try {
       const result = await mambaApi.createMambaDeposit({ amount, payment_reference: depositRef.trim() });
-      notify("success", result.note || "Mamba deposit submitted. Nothing is credited until a Super Admin approves it.");
+      notify("success", result.note || "Mamba deposit submitted. Nothing is credited until the Company approves it.");
       setDepositAmount("");
       setDepositRef("");
       const d = await mambaApi.getMambaDeposits().catch(() => null);
@@ -461,7 +461,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
           </p>
           <p className="mt-2 text-2xl font-black tabular-nums">{formatMoney(status?.mamba_balance ?? 0)}</p>
           <p className="mt-1 text-xs leading-5" style={{ color: DARK.dim }}>
-            Mamba subscriptions are paid from this balance. Fund it with a Mamba deposit below — nothing is credited until a Super Admin approves it.
+            Mamba subscriptions are paid from this balance. Fund it with a Mamba deposit below — nothing is credited until the Company approves it.
           </p>
         </div>
         <div className="rounded-2xl border p-4" style={{ borderColor: DARK.border, background: DARK.panel }}>
@@ -496,7 +496,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
             {status?.emergency_shutdown
               ? "Mamba Robot is under an emergency shutdown. New trades are blocked."
               : status?.global_trading_paused
-                ? "Mamba Robot trading is paused by an administrator."
+                ? "Mamba Robot trading is paused by the company."
                 : "Mamba Robot access is paused for your account. Contact support."}
           </p>
         </div>
@@ -580,7 +580,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
             </h2>
             <p className="mt-1 text-sm leading-6" style={{ color: DARK.dim }}>
               Send your payment, then tell us the amount and your payment reference below. Your Mamba deposit stays
-              PENDING — nothing is credited until a Super Admin approves it.
+              PENDING — nothing is credited until the Company approves it.
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div>
@@ -635,7 +635,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
                           <p className="mt-1 text-xs font-bold" style={{ color: DARK.red }}>Declined: {d.admin_notes}</p>
                         )}
                         {d.status.toLowerCase() === "pending" && (
-                          <p className="mt-1 text-xs" style={{ color: DARK.gold }}>Pending — nothing is credited until a Super Admin approves it.</p>
+                          <p className="mt-1 text-xs" style={{ color: DARK.gold }}>Pending — nothing is credited until the Company approves it.</p>
                         )}
                       </div>
                       {statusPill(d.status)}
@@ -1399,8 +1399,8 @@ export default function MambaTab({ notify, onNavigate }: Props) {
           <div className="rounded-2xl border p-5" style={{ borderColor: DARK.border, background: DARK.panel }}>
             <h2 className="flex items-center gap-2 text-lg font-black"><CalendarDays className="h-5 w-5" style={{ color: DARK.gold }} /> Annual subscription</h2>
             <p className="mt-2 text-sm leading-6" style={{ color: DARK.dim }}>
-              Annual plans cost 12 × the monthly price and require administrator approval. Submit a request below;
-              after approval, an administrator activates it and your wallet is charged once.
+              Annual plans cost 12 × the monthly price and require company approval. Submit a request below;
+              after approval, the company activates it and your wallet is charged once.
             </p>
             <label className="mt-4 block text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Package</label>
             <div className="relative mt-2">

@@ -91,7 +91,7 @@ function AccountReviewPanel({ displayName }: { displayName: string }) {
           Welcome, {displayName}
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-soft/65">
-          Your email is verified and your SheTrade account has been created. An administrator must approve your account before financial features are enabled.
+          Your email is verified and your SheTrade account has been created. The company must approve your account before financial features are enabled.
         </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <div className="rounded-xl border border-border bg-surface/60 p-4">
@@ -191,7 +191,7 @@ export default function DashboardShell({ onExit, notify }: Props) {
   ];
 
   if (isAdmin) {
-    secondaryNavItems.push({ id: 'admin', label: 'Admin Panel', icon: Shield });
+    secondaryNavItems.push({ id: 'admin', label: 'Company Panel', icon: Shield });
   }
 
   const visiblePrimaryNavItems = isUnderReview
@@ -261,7 +261,7 @@ export default function DashboardShell({ onExit, notify }: Props) {
       <item.icon className="w-4 h-4 shrink-0" />
       {item.label}
       {item.id === 'admin' && (
-        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-gold-500/20 text-gold-300 font-bold">ADMIN</span>
+        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-gold-500/20 text-gold-300 font-bold">COMPANY</span>
       )}
       {item.id === 'mamba' && (
         <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded font-bold" style={{ background: 'rgba(22,199,132,0.2)', color: '#16C784' }}>NEW</span>

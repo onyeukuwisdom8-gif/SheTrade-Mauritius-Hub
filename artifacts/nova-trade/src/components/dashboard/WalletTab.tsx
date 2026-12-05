@@ -340,7 +340,7 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
         await new Promise((resolve) => setTimeout(resolve, remainingLoadingTime));
       }
       setModal(null);
-      notify('success', 'Deposit request submitted successfully and is pending admin approval.');
+      notify('success', 'Deposit request submitted successfully and is pending company approval.');
       await loadData();
       onBalanceChange?.();
     } catch (error) {
@@ -404,7 +404,7 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
       return;
     }
     setModal(null);
-    notify('success', `Withdrawal request of ${money(amt)} submitted and is pending admin approval. Your balance will change after approval.`);
+    notify('success', `Withdrawal request of ${money(amt)} submitted and is pending company approval. Your balance will change after approval.`);
     loadData();
     onBalanceChange?.();
   };
@@ -1076,7 +1076,7 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
                           </div>
                         )}
                         <div className="pt-2 mt-2 border-t border-border">
-                          <p className="text-xs text-gold-300">Send exactly {money(parseFloat(amount) || 0)} to the account above. Your balance will be credited after admin confirms receipt.</p>
+                          <p className="text-xs text-gold-300">Send exactly {money(parseFloat(amount) || 0)} to the account above. Your balance will be credited after the company confirms receipt.</p>
                         </div>
                       </div>
                     )}
@@ -1124,7 +1124,7 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
                           </div>
                         </div>
                         <div className="pt-2 mt-2 border-t border-border">
-                          <p className="text-xs text-gold-300">Send {money(parseFloat(amount) || 0)} worth of {selectedCrypto.coin} to the address above. Your balance will be credited after admin confirms receipt.</p>
+                          <p className="text-xs text-gold-300">Send {money(parseFloat(amount) || 0)} worth of {selectedCrypto.coin} to the address above. Your balance will be credited after the company confirms receipt.</p>
                         </div>
                       </div>
                     )}
