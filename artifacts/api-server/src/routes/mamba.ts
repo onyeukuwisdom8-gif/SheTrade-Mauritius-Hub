@@ -26,7 +26,6 @@ import { findMambaAssetByNormalized, getMambaAssetPrice } from "../lib/mamba-pri
 import { hasServerAuthorizedAdminAccess } from "../lib/admin-security";
 import { isDatabaseFailure } from "../lib/database-errors";
 import {
-  getMambaExecutionProvider,
   isMambaExecutionConfigured,
   type MambaDirection,
 } from "../lib/mamba-execution";
@@ -42,6 +41,7 @@ import {
   mambaAdminStopRuns,
   mambaAdminUpdateSettings,
   mambaOpenDailyTrades,
+  mambaOpenUserTrade,
   mambaSettleTrades,
   mambaSubscribe,
   outV2,
@@ -806,6 +806,16 @@ mamba.get("/trades", async (req, res) => {
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
+/**
+ * POST /trades — "Trade with Mamba" on the user dashboard.
+ *
+ * The trade opens IMMEDIATELY as a live v2 robot trade (status EXECUTING)
+ * at the real feed price — no company approval, no execution-provider
+ * wait. It runs 24 hours, then settles at the real price with any profit
+ * credited to the Mamba balance (see mamba_settle_trade). The old v1
+ * "record a pending request and wait for a provider" behaviour is gone:
+ * a trade that cannot be priced is refused, never recorded as pending.
+ */
 mamba.post("/trades", async (req, res) => {
   try {
     const userId = await requireMambaActiveUser(req, res);
@@ -822,17 +832,11 @@ mamba.post("/trades", async (req, res) => {
     const symbol = normalizeSymbol(String(req.body?.symbol ?? ""));
     const directionRaw = String(req.body?.direction ?? "").trim().toLowerCase();
     const direction: MambaDirection = directionRaw === "short" || directionRaw === "sell" ? "short" : directionRaw === "long" || directionRaw === "buy" ? "long" : "" as any;
-    const durationMinutes = Number(req.body?.duration_minutes ?? req.body?.durationMinutes);
     if (!symbol) { res.status(400).json({ error: "A trading asset is required." }); return; }
     if (direction !== "long" && direction !== "short") { res.status(400).json({ error: "Trade direction must be long or short." }); return; }
     const permittedAssets = (config.permitted_assets ?? []) as string[];
     if (permittedAssets.length && !permittedAssets.includes(symbol)) {
       res.status(400).json({ error: `${symbol} is not a permitted Mamba Robot asset.`, code: "ASSET_NOT_PERMITTED" });
-      return;
-    }
-    const allowedDurations = (config.allowed_durations_minutes ?? []) as number[];
-    if (allowedDurations.length && !allowedDurations.includes(durationMinutes)) {
-      res.status(400).json({ error: `Trade duration must be one of: ${allowedDurations.join(", ")} minutes.`, code: "DURATION_NOT_ALLOWED" });
       return;
     }
     // Asset must be a visible instrument on the platform (same rule as trading).
@@ -857,107 +861,23 @@ mamba.post("/trades", async (req, res) => {
       res.status(403).json({ error: "Mamba Robot access is paused for your account. Contact support.", code: "ACCOUNT_PAUSED" });
       return;
     }
-    // Real market quote at request time — null when no live price exists.
-    const rawQuote = getCurrentMarketPrice(symbol, userId);
-    const quotePrice = typeof rawQuote === "number" && Number.isFinite(rawQuote) && rawQuote > 0 ? rawQuote : null;
-    const date = todayUtc();
-    const reference = `MMB-${date.replace(/-/g, "")}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-    const provider = getMambaExecutionProvider();
-    const trade = await db.transaction(async (tx: any) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
-      // Re-check the subscription inside the lock (it may have been suspended).
-      const live = (await tx.select().from(schema.mambaSubscriptions)
-        .where(eq(schema.mambaSubscriptions.id, subscription.id)).limit(1))[0] as any;
-      if (!live || live.status !== "active" || new Date(live.expiresAt).getTime() <= Date.now()) {
-        throw new MambaError("Your Mamba subscription is no longer active.", 403, "SUBSCRIPTION_INACTIVE");
-      }
-      if (live.pausedByAdmin) {
-        throw new MambaError("Mamba Robot access is paused for your account. Contact support.", 403, "ACCOUNT_PAUSED");
-      }
-      const allowance = await getOrCreateAllowance(tx, userId, live);
-      if (Number(allowance.tradesUsed) >= Number(allowance.tradesLimit)) {
-        throw new MambaError("DAILY TRADE LIMIT REACHED. Your next Mamba trading allowance becomes available after the daily reset.", 409, "DAILY_LIMIT_REACHED", {
-          trades_used: Number(allowance.tradesUsed),
-          trades_limit: Number(allowance.tradesLimit),
-          reset_at: new Date(allowance.resetAt).toISOString(),
-        });
-      }
-      const row = (await tx.insert(schema.mambaTrades).values({
-        id: crypto.randomUUID(), userId, reference, subscriptionId: live.id,
-        symbol, direction, durationMinutes,
-        status: "pending",
-        executionStatus: MAMBA_EXECUTION_PENDING_STATUS,
-        requestedPrice: quotePrice === null ? null : String(quotePrice),
-        // opening_price, closing_price, result, pnl intentionally stay NULL:
-        // no execution provider is configured, so nothing has been executed.
-        fee: "0",
-        metadata: {
-          allowanceDate: date,
-          quoteSource: "platform-market-stream",
-          quoteAvailable: quotePrice !== null,
-          executionProvider: provider.name,
-          executionConfigured: provider.configured,
-        },
-      }).returning())[0];
-      // Race-safe decrement: only succeeds while allowance remains.
-      const updated = await tx.update(schema.mambaDailyAllowances)
-        .set({ tradesUsed: sql`${schema.mambaDailyAllowances.tradesUsed} + 1`, updatedAt: new Date() })
-        .where(and(
-          eq(schema.mambaDailyAllowances.id, allowance.id),
-          sql`${schema.mambaDailyAllowances.tradesUsed} < ${schema.mambaDailyAllowances.tradesLimit}`,
-        )).returning();
-      if (!updated.length) {
-        throw new MambaError("DAILY TRADE LIMIT REACHED. Your next Mamba trading allowance becomes available after the daily reset.", 409, "DAILY_LIMIT_REACHED", {
-          trades_used: Number(allowance.tradesUsed),
-          trades_limit: Number(allowance.tradesLimit),
-          reset_at: new Date(allowance.resetAt).toISOString(),
-        });
-      }
-      await tx.insert(schema.activityLogs).values({
-        id: crypto.randomUUID(), userId, actorId: userId, targetUserId: userId,
-        action: "mamba_trade_placed",
-        details: { tradeId: row.id, reference, symbol, direction, durationMinutes, requestedPrice: quotePrice },
-      });
-      return row;
-    });
-    // Execution handoff (outside the transaction). The default provider is the
-    // no-op provider, so this records the awaiting-configuration outcome and
-    // does NOT invent an execution, price, or result.
-    let executionNote: string | undefined;
-    try {
-      const outcome = await provider.placeTrade({
-        reference, userId, symbol, direction, durationMinutes, requestedPrice: quotePrice,
-      });
-      executionNote = outcome.message;
-      if (provider.configured && outcome.outcome === "accepted") {
-        await db.update(schema.mambaTrades).set({
-          status: "executing", providerRef: outcome.providerRef ?? null,
-          executedAt: new Date(), updatedAt: new Date(),
-        }).where(eq(schema.mambaTrades.id, trade.id));
-      } else if (provider.configured && outcome.outcome === "failed") {
-        await db.update(schema.mambaTrades).set({
-          status: "failed", errorMessage: outcome.message, updatedAt: new Date(),
-        }).where(eq(schema.mambaTrades.id, trade.id));
-      }
-    } catch (error) {
-      executionNote = "The execution provider could not be reached. Your trade request is recorded and pending.";
-    }
-    const fresh = (await db.select().from(schema.mambaTrades).where(eq(schema.mambaTrades.id, trade.id)).limit(1))[0] as any;
-    const allowanceNow = (await db.select().from(schema.mambaDailyAllowances).where(and(
-      eq(schema.mambaDailyAllowances.userId, userId),
-      eq(schema.mambaDailyAllowances.allowanceDate, date),
-    )).limit(1))[0] as any;
+    // Open the live trade now. mambaOpenUserTrade enforces the daily
+    // allowance, the real-price requirement and the stake, and charges
+    // the Mamba balance for the stake.
+    const opened = await mambaOpenUserTrade(
+      userId,
+      subscription.id,
+      symbol,
+      direction === "long" ? "BUY" : "SELL",
+    );
+    const record = await enrichTradeRecord(opened.trade);
     res.status(201).json({
-      trade: out(fresh),
-      execution_configured: provider.configured,
-      execution_label: MAMBA_EXECUTION_PENDING_LABEL,
-      execution_note: executionNote,
-      allowance: allowanceNow ? {
-        used: Number(allowanceNow.tradesUsed),
-        limit: Number(allowanceNow.tradesLimit),
-        remaining: Math.max(0, Number(allowanceNow.tradesLimit) - Number(allowanceNow.tradesUsed)),
-        reset_at: new Date(allowanceNow.resetAt).toISOString(),
-      } : null,
+      trade: record,
+      trade_record: record,
+      execution_configured: true,
+      execution_label: "Live — running on real market prices",
+      allowance: opened.allowance,
+      message: `Your trade is live (${record.provider_trade_id}). It runs for 24 hours and settles at the real price — any profit goes to your Mamba balance.`,
     });
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
@@ -969,9 +889,9 @@ mamba.post("/trades", async (req, res) => {
 /**
  * GET /market-flow — the day's assets for the user's plan, each with name,
  * category, direction, a score from its position in its recent price range
- * and the Favourable / Watch closely / Not favourable label. Before runs
- * are activated the response carries only the note that the dashboard goes
- * live once the company approves the trade runs.
+ * and the Favourable / Watch closely / Not favourable label. A subscriber
+ * opens their own live trades from the dashboard — no company approval
+ * is needed for a trade to go live.
  */
 mamba.get("/market-flow", async (req, res) => {
   try {
