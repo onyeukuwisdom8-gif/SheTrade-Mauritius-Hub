@@ -323,13 +323,14 @@ export const mambaApi = {
     const suffix = q.toString();
     return request<{ trades: MambaTrade[]; total: number; limit: number; offset: number }>(`/trades${suffix ? `?${suffix}` : ""}`);
   },
-  placeTrade: (args: { symbol: string; direction: "long" | "short"; duration_minutes: number }) =>
+  placeTrade: (args: { symbol: string; direction: "long" | "short" }) =>
     request<{
-      trade: MambaTrade;
+      trade: MambaTradeRecord;
+      trade_record: MambaTradeRecord;
       execution_configured: boolean;
       execution_label: string;
-      execution_note?: string;
       allowance: { used: number; limit: number; remaining: number; reset_at: string } | null;
+      message?: string;
     }>("/trades", { method: "POST", body: JSON.stringify(args) }),
 
   // ---- Admin ----
