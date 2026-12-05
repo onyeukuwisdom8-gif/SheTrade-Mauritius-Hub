@@ -20,7 +20,8 @@ import type {
 import AdminLiveChartTab from './AdminLiveChartTab';
 import AdminOperationsTab from './AdminOperationsTab';
 import MambaAdminTab from './MambaAdminTab';
-import { Bot } from 'lucide-react';
+import ClientCodesTab from './ClientCodesTab';
+import { Bot, KeyRound } from 'lucide-react';
 const STATUS_COLORS: Record<ApprovalStatus, string> = {
   draft: 'bg-ink-soft/10 text-ink-soft/60 border-ink-soft/20',
   pending: 'bg-gold-500/10 text-gold-300 border-gold-500/30',
@@ -77,7 +78,7 @@ interface Props {
 type AdminView =
   | 'overview' | 'users' | 'messages' | 'portfolio' | 'markets' | 'live-chart'
   | 'customers' | 'operations' | 'deposits' | 'deposit_requests' | 'crypto' | 'withdrawals' | 'notifications'
-  | 'settings' | 'reports' | 'activity' | 'mamba';
+  | 'settings' | 'reports' | 'activity' | 'mamba' | 'client-codes';
 
 interface AdminUser {
   id: string;
@@ -1149,6 +1150,12 @@ export default function AdminPanel({ notify }: Props) {
       section: 'Mamba Robot',
       items: [
         { id: 'mamba', label: 'Mamba Robot', icon: Bot },
+      ],
+    },
+    {
+      section: 'Client Codes',
+      items: [
+        { id: 'client-codes', label: 'Client Codes', icon: KeyRound },
       ],
     },
     {
@@ -3301,6 +3308,9 @@ export default function AdminPanel({ notify }: Props) {
 
           {/* ===== MAMBA ROBOT ===== */}
           {view === 'mamba' && <MambaAdminTab notify={notify} />}
+
+          {/* ===== CLIENT CODES ===== */}
+          {view === 'client-codes' && <ClientCodesTab notify={notify} users={users} />}
 
           {/* ===== MARKETS (existing) ===== */}
           {view === 'markets' && (
