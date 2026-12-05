@@ -22,7 +22,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { mambaApi, MambaApiError } from "@/lib/mamba-api";
-import type { MambaPackage, MambaSubscription, MambaTrade, MambaAnnualRequest } from "@/lib/mamba-api";
+import type { MambaPackage, MambaSubscription, MambaTrade, MambaAnnualRequest, MambaTradeRecord, MambaAdminAuditEntry, MambaRobotSettings } from "@/lib/mamba-api";
 import { formatMoney } from "@/lib/money";
 import type { ToastType } from "@/components/Toast";
 
@@ -33,6 +33,7 @@ interface AdminSubscription extends MambaSubscription {
   email: string | null;
   username: string | null;
   account_balance: number;
+  mamba_balance: number;
   trades_used_today: number;
   trades_limit_today: number;
   total_trades: number;
@@ -87,23 +88,50 @@ export default function MambaAdminTab({ notify }: Props) {
   const [actionReason, setActionReason] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
 
-  const [trades, setTrades] = useState<MambaTrade[]>([]);
-  const [tradesTotal, setTradesTotal] = useState(0);
-  const [tradesPage, setTradesPage] = useState(0);
-  const [tradesStatus, setTradesStatus] = useState("");
-
   const [annualRequests, setAnnualRequests] = useState<Array<MambaAnnualRequest & { full_name: string | null; email: string | null }>>([]);
+  const [annualPrices, setAnnualPrices] = useState<Record<string, string>>({});
+  const [annualNotes, setAnnualNotes] = useState<Record<string, string>>({});
   const [packages, setPackages] = useState<MambaPackage[]>([]);
-  const [editingPackage, setEditingPackage] = useState<MambaPackage | null>(null);
-  const [creatingPackage, setCreatingPackage] = useState(false);
-  const [packageForm, setPackageForm] = useState<Record<string, string>>({});
-  const [packageSaving, setPackageSaving] = useState(false);
 
   const [config, setConfig] = useState<Record<string, unknown>>({});
   const [configBusy, setConfigBusy] = useState(false);
-  const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
-  const [auditTotal, setAuditTotal] = useState(0);
-  const [auditPage, setAuditPage] = useState(0);
+
+  // ---- MAMBA ROBOT v2 admin state ----
+  // Robot trade records monitor (replaces the v1 trade list in the Trades view)
+  const [tradeRecords, setTradeRecords] = useState<MambaTradeRecord[]>([]);
+  const [tradeRecordsTotal, setTradeRecordsTotal] = useState(0);
+  const [tradeRecordsPage, setTradeRecordsPage] = useState(0);
+  const [tradeRecordsStatus, setTradeRecordsStatus] = useState("");
+  const [tradeRecordsUser, setTradeRecordsUser] = useState("");
+  const [tradeRecordsSymbol, setTradeRecordsSymbol] = useState("");
+  // Robot settings (subscriptions on/off, pause all trading)
+  const [settings, setSettings] = useState<MambaRobotSettings | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  // v2 audit log
+  const [v2Audit, setV2Audit] = useState<MambaAdminAuditEntry[]>([]);
+  const [v2AuditTotal, setV2AuditTotal] = useState(0);
+  const [v2AuditPage, setV2AuditPage] = useState(0);
+  const [v2AuditAction, setV2AuditAction] = useState("");
+  const [v2AuditTarget, setV2AuditTarget] = useState("");
+  // Settle due trades
+  const [settleReason, setSettleReason] = useState("Scheduled settlement sweep");
+  const [settleBusy, setSettleBusy] = useState(false);
+  const [settleResult, setSettleResult] = useState<string | null>(null);
+  // Target window: one subscriber's open trades
+  const [targetUserId, setTargetUserId] = useState<string | null>(null);
+  const [targetData, setTargetData] = useState<{
+    subscription: MambaSubscription;
+    user: { id: string; full_name: string | null; email: string | null } | null;
+    runs_active: boolean;
+    flow_direction: string | null;
+    open_trades: MambaTradeRecord[];
+    can_open_today: boolean;
+  } | null>(null);
+  const [targetLoading, setTargetLoading] = useState(false);
+  const [targetInputs, setTargetInputs] = useState<Record<string, { price: string; reason: string }>>({});
+  const [targetBusy, setTargetBusy] = useState(false);
+  const [openTodayReason, setOpenTodayReason] = useState("");
+  const [runsError, setRunsError] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -129,15 +157,21 @@ export default function MambaAdminTab({ notify }: Props) {
     }
   }, [subsPage, subsStatus, subsSearch, notify]);
 
-  const loadTrades = useCallback(async () => {
+  const loadTradeRecords = useCallback(async () => {
     try {
-      const r = await mambaApi.admin.getTrades({ limit: PAGE_SIZE, offset: tradesPage * PAGE_SIZE, status: tradesStatus || undefined });
-      setTrades(r.trades);
-      setTradesTotal(r.total);
+      const r = await mambaApi.admin.getTradeRecords({
+        limit: PAGE_SIZE,
+        offset: tradeRecordsPage * PAGE_SIZE,
+        status: tradeRecordsStatus || undefined,
+        user_id: tradeRecordsUser.trim() || undefined,
+        symbol: tradeRecordsSymbol.trim() || undefined,
+      });
+      setTradeRecords(r.trades);
+      setTradeRecordsTotal(r.total);
     } catch (e) {
-      notify("error", e instanceof Error ? e.message : "Unable to load trades.");
+      notify("error", e instanceof Error ? e.message : "Unable to load robot trade records.");
     }
-  }, [tradesPage, tradesStatus, notify]);
+  }, [tradeRecordsPage, tradeRecordsStatus, tradeRecordsUser, tradeRecordsSymbol, notify]);
 
   const loadAnnual = useCallback(async () => {
     try {
@@ -168,20 +202,34 @@ export default function MambaAdminTab({ notify }: Props) {
 
   const loadAudit = useCallback(async () => {
     try {
-      const r = await mambaApi.admin.getAuditLog({ limit: PAGE_SIZE, offset: auditPage * PAGE_SIZE });
-      setAuditLogs(r.logs);
-      setAuditTotal(r.total);
+      const r = await mambaApi.admin.getV2AuditLog({
+        limit: PAGE_SIZE,
+        offset: v2AuditPage * PAGE_SIZE,
+        action: v2AuditAction.trim() || undefined,
+        target_user_id: v2AuditTarget.trim() || undefined,
+      });
+      setV2Audit(r.logs);
+      setV2AuditTotal(r.total);
     } catch (e) {
       notify("error", e instanceof Error ? e.message : "Unable to load audit log.");
     }
-  }, [auditPage, notify]);
+  }, [v2AuditPage, v2AuditAction, v2AuditTarget, notify]);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const r = await mambaApi.admin.getSettings();
+      setSettings(r.settings);
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "Unable to load Mamba robot settings.");
+    }
+  }, [notify]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
-    await Promise.all([loadOverview(), loadSubscriptions(), loadTrades(), loadAnnual(), loadPackages(), loadConfig(), loadAudit()]);
+    await Promise.all([loadOverview(), loadSubscriptions(), loadTradeRecords(), loadAnnual(), loadPackages(), loadConfig(), loadAudit(), loadSettings()]);
     setLoading(false);
-  }, [loadOverview, loadSubscriptions, loadTrades, loadAnnual, loadPackages, loadConfig, loadAudit]);
+  }, [loadOverview, loadSubscriptions, loadTradeRecords, loadAnnual, loadPackages, loadConfig, loadAudit, loadSettings]);
 
   useEffect(() => {
     void loadAll();
@@ -189,8 +237,25 @@ export default function MambaAdminTab({ notify }: Props) {
 
   // Reload list views when their paging/filter changes.
   useEffect(() => { void loadSubscriptions(); }, [loadSubscriptions]);
-  useEffect(() => { void loadTrades(); }, [loadTrades]);
+  useEffect(() => { void loadTradeRecords(); }, [loadTradeRecords]);
   useEffect(() => { void loadAudit(); }, [loadAudit]);
+
+  // Prefill each pending annual request's approved price with 12× the monthly package price.
+  useEffect(() => {
+    setAnnualPrices((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const r of annualRequests) {
+        if (r.status !== "pending" || next[r.id] !== undefined) continue;
+        const pkg = packages.find((p) => p.id === r.package_id);
+        if (pkg) {
+          next[r.id] = String(pkg.price_usd * 12);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [annualRequests, packages]);
 
   const openUserProfile = async (userId: string) => {
     setSelectedUserId(userId);
@@ -244,8 +309,15 @@ export default function MambaAdminTab({ notify }: Props) {
 
   const annualAction = async (id: string, kind: "approve" | "decline" | "activate") => {
     try {
-      if (kind === "approve") await mambaApi.admin.approveAnnual(id);
-      if (kind === "decline") await mambaApi.admin.declineAnnual(id);
+      if (kind === "approve") {
+        const price = Number(annualPrices[id]);
+        if (!Number.isFinite(price) || price <= 0) {
+          notify("error", "Enter the approved price (USD) before approving — the backend charges this price at activation.");
+          return;
+        }
+        await mambaApi.admin.approveAnnual(id, annualNotes[id]?.trim() ?? "", price);
+      }
+      if (kind === "decline") await mambaApi.admin.declineAnnual(id, annualNotes[id]?.trim() ?? "");
       if (kind === "activate") await mambaApi.admin.activateAnnual(id);
       notify("success", `Annual request ${kind}d.`);
       await loadAnnual();
@@ -255,69 +327,145 @@ export default function MambaAdminTab({ notify }: Props) {
     }
   };
 
-  const startEditPackage = (pkg: MambaPackage | null) => {
-    setEditingPackage(pkg);
-    setCreatingPackage(pkg === null);
-    setPackageForm(
-      pkg
-        ? {
-            name: pkg.name,
-            price_usd: String(pkg.price_usd),
-            trades_per_day: String(pkg.trades_per_day),
-            duration_days: String(pkg.duration_days),
-            max_daily_volume_usd: String(pkg.max_daily_volume_usd),
-            asset_categories: pkg.asset_categories.join(", "),
-            strategy_access_level: pkg.strategy_access_level,
-            risk_features: pkg.risk_features.join(", "),
-            trade_history_days: String(pkg.trade_history_days),
-            priority_execution: pkg.priority_execution,
-            features: pkg.features.join(", "),
-            sort_order: String(pkg.sort_order),
-            description: pkg.description ?? "",
-          }
-        : {
-            name: "", price_usd: "", trades_per_day: "", duration_days: "30",
-            max_daily_volume_usd: "", asset_categories: "Forex majors",
-            strategy_access_level: "starter", risk_features: "Stop-loss protection",
-            trade_history_days: "30", priority_execution: "standard",
-            features: "Automated trading access", sort_order: "", description: "",
-          },
-    );
+  // ---- MAMBA ROBOT v2: runs + targets ----
+  const requireRunsReason = (): string | null => {
+    const reason = actionReason.trim();
+    if (reason.length < 3) {
+      setRunsError("A reason of at least 3 characters is required for this action.");
+      return null;
+    }
+    setRunsError(null);
+    return reason;
   };
 
-  const savePackage = async () => {
-    const split = (v: string) => v.split(",").map((s) => s.trim()).filter(Boolean);
-    const body: Record<string, unknown> = {
-      name: packageForm.name,
-      price_usd: Number(packageForm.price_usd),
-      trades_per_day: Number(packageForm.trades_per_day),
-      duration_days: Number(packageForm.duration_days || 30),
-      max_daily_volume_usd: Number(packageForm.max_daily_volume_usd || 0),
-      asset_categories: split(packageForm.asset_categories),
-      strategy_access_level: packageForm.strategy_access_level,
-      risk_features: split(packageForm.risk_features),
-      trade_history_days: Number(packageForm.trade_history_days || 30),
-      priority_execution: packageForm.priority_execution,
-      features: split(packageForm.features),
-      sort_order: Number(packageForm.sort_order || 0),
-      description: packageForm.description,
-    };
-    setPackageSaving(true);
+  const runSetRuns = async (subId: string, direction: "increase" | "decrease") => {
+    const reason = requireRunsReason();
+    if (!reason) return;
+    setActionBusy(true);
     try {
-      if (creatingPackage) {
-        await mambaApi.admin.createPackage(body);
-        notify("success", "Package created.");
-      } else if (editingPackage) {
-        await mambaApi.admin.updatePackage(editingPackage.id, body);
-        notify("success", "Package updated. Existing subscriptions are not changed.");
-      }
-      setEditingPackage(null);
-      setCreatingPackage(false);
-      await loadPackages();
+      const result = await mambaApi.admin.setRuns(subId, direction, reason);
+      notify("success", result.already_active ? "Runs were already active for this subscription." : `Trade runs activated (${direction === "increase" ? "BUY" : "SELL"}).`);
+      setActionReason("");
+      if (selectedUserId) await openUserProfile(selectedUserId);
+      await loadSubscriptions();
+      await loadOverview();
     } catch (e) {
-      notify("error", e instanceof Error ? e.message : "Unable to save package.");
+      notify("error", e instanceof Error ? e.message : "Unable to activate runs.");
     } finally {
-      setPackageSaving(false);
+      setActionBusy(false);
+    }
+  };
+
+  const runStopRuns = async (subId: string) => {
+    const reason = requireRunsReason();
+    if (!reason) return;
+    if (!window.confirm("Stop this subscription's trade runs? Open trades keep running to their 24h close.")) return;
+    setActionBusy(true);
+    try {
+      const result = await mambaApi.admin.stopRuns(subId, reason);
+      notify("success", result.already_stopped ? "Runs were already stopped." : "Trade runs stopped.");
+      setActionReason("");
+      if (selectedUserId) await openUserProfile(selectedUserId);
+      await loadSubscriptions();
+      await loadOverview();
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "Unable to stop runs.");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const openTargetWindow = async (userId: string) => {
+    setTargetUserId(userId);
+    setTargetData(null);
+    setTargetLoading(true);
+    try {
+      const data = await mambaApi.admin.getOpenTrades(userId);
+      setTargetData(data);
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "Unable to load open trades.");
+      setTargetUserId(null);
+    } finally {
+      setTargetLoading(false);
+    }
+  };
+
+  const runOpenTodayTrades = async () => {
+    if (!targetUserId) return;
+    const reason = openTodayReason.trim();
+    if (reason.length < 3) {
+      notify("error", "A reason of at least 3 characters is required to open today's trades.");
+      return;
+    }
+    setTargetBusy(true);
+    try {
+      const result = await mambaApi.admin.openTodayTrades(targetUserId, reason);
+      notify("success", result.already_open ? "Today's trades are already open." : `Opened ${result.opened.length} trade${result.opened.length === 1 ? "" : "s"} for today.`);
+      await openTargetWindow(targetUserId);
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "Unable to open today's trades.");
+    } finally {
+      setTargetBusy(false);
+    }
+  };
+
+  const runSetTradeTarget = async (trade: MambaTradeRecord) => {
+    const input = targetInputs[trade.id] ?? { price: "", reason: "" };
+    const price = Number(input.price);
+    if (!Number.isFinite(price) || price <= 0) {
+      notify("error", "Enter a target price greater than zero.");
+      return;
+    }
+    if (input.reason.trim().length < 3) {
+      notify("error", "A reason of at least 3 characters is required to set a target.");
+      return;
+    }
+    setTargetBusy(true);
+    try {
+      await mambaApi.admin.setTradeTarget(trade.id, price, input.reason.trim());
+      notify("success", `Target ${price} saved for ${trade.provider_trade_id}. The trade now reads live.`);
+      if (targetUserId) await openTargetWindow(targetUserId);
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "Unable to save the target.");
+    } finally {
+      setTargetBusy(false);
+    }
+  };
+
+  // ---- MAMBA ROBOT v2: settings + settle ----
+  const updateRobotSettings = async (patch: Partial<Omit<MambaRobotSettings, "id">>, confirmText: string) => {
+    if (!window.confirm(confirmText)) return;
+    setSettingsBusy(true);
+    try {
+      const result = await mambaApi.admin.updateSettings(patch, "Admin changed robot settings from the Controls view.");
+      setSettings(result.settings);
+      notify("success", "Mamba robot settings updated.");
+      await loadOverview();
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "Unable to update settings.");
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
+  const runSettleDueTrades = async () => {
+    const reason = settleReason.trim() || "Scheduled settlement sweep";
+    if (reason.length < 3) {
+      notify("error", "A reason of at least 3 characters is required for settlement.");
+      return;
+    }
+    setSettleBusy(true);
+    setSettleResult(null);
+    try {
+      const result = await mambaApi.admin.settleDueTrades(reason);
+      setSettleResult(`Settled ${result.settled} · held ${result.held} · skipped ${result.skipped} (checked ${result.checked}).`);
+      notify("success", `Settlement sweep done: ${result.settled} settled, ${result.held} held, ${result.skipped} skipped.`);
+      await loadTradeRecords();
+      await loadOverview();
+    } catch (e) {
+      notify("error", e instanceof Error ? e.message : "Unable to settle due trades.");
+    } finally {
+      setSettleBusy(false);
     }
   };
 
@@ -399,6 +547,10 @@ export default function MambaAdminTab({ notify }: Props) {
           <Stat label="Failed trades" value={String(o.failed_trades ?? 0)} accent="#F6465D" />
           <Stat label="Trades today" value={String(o.trades_today ?? 0)} />
           <Stat label="Revenue today" value={formatMoney(Number(o.revenue_today_usd ?? 0))} />
+          <Stat label="Robot trade records today" value={String(o.trade_records_today ?? 0)} accent="#16C784" />
+          <Stat label="Robot trade records total" value={String(o.trade_records_total ?? 0)} />
+          <Stat label="Open robot trade records" value={String(o.open_trade_records ?? 0)} accent="#D4A843" />
+          <Stat label="Execution status" value={o.execution_configured ? String(o.execution_provider ?? "Configured") : "Awaiting live execution configuration"} accent="#D4A843" />
         </div>
       )}
 
@@ -481,6 +633,7 @@ export default function MambaAdminTab({ notify }: Props) {
                 </p>
                 <p className="text-sm text-ink-soft/60">{String(userProfile.profile?.email ?? "")} · {selectedUserId}</p>
                 <p className="text-sm text-ink-soft/60">Wallet balance: <span className="font-bold text-ink">{formatMoney(Number(userProfile.account_balance ?? 0))}</span></p>
+                <p className="text-sm text-ink-soft/60">Mamba balance: <span className="font-bold text-ink">{formatMoney(Number(userProfile.mamba_balance ?? 0))}</span></p>
               </div>
               {(userProfile.subscriptions as MambaSubscription[]).map((sub) => (
                 <div key={sub.id} className="rounded-xl border border-border bg-surface p-4">
@@ -492,6 +645,14 @@ export default function MambaAdminTab({ notify }: Props) {
                     {new Date(sub.activated_at).toLocaleDateString()} → {new Date(sub.expires_at).toLocaleDateString()} · {sub.trades_per_day} trades/day
                     {sub.paused_by_admin ? " · ACCESS PAUSED" : ""}
                   </p>
+                  <p className="mt-1 text-xs text-ink-soft/55">
+                    Trade runs: <span className="font-bold text-ink">{sub.runs_active ? `ACTIVE (${sub.flow_direction === "decrease" ? "SELL" : "BUY"})` : "not activated"}</span>
+                    {sub.term ? ` · Term: ${sub.term}` : ""}
+                    {sub.charged_amount !== undefined && sub.charged_amount !== null ? ` · Charged: ${formatMoney(sub.charged_amount)}` : ""}
+                  </p>
+                  {runsError && (
+                    <p className="mt-2 rounded-lg border border-bear/30 bg-bear/5 px-3 py-2 text-xs font-bold text-bear">{runsError}</p>
+                  )}
                   <div className="mt-3">
                     <input
                       value={actionReason}
@@ -499,6 +660,37 @@ export default function MambaAdminTab({ notify }: Props) {
                       placeholder="Reason (recorded in the audit log)…"
                       className="w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink"
                     />
+                  </div>
+                  {/* MAMBA ROBOT v2: runs + target actions (reason ≥ 3 chars, required) */}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      disabled={actionBusy}
+                      onClick={() => void runSetRuns(sub.id, "increase")}
+                      className="rounded-lg bg-bull/15 px-3 py-2 text-xs font-bold text-bull disabled:opacity-40"
+                    >
+                      Activate runs — Increase (BUY)
+                    </button>
+                    <button
+                      disabled={actionBusy}
+                      onClick={() => void runSetRuns(sub.id, "decrease")}
+                      className="rounded-lg bg-bull/15 px-3 py-2 text-xs font-bold text-bull disabled:opacity-40"
+                    >
+                      Activate runs — Decrease (SELL)
+                    </button>
+                    <button
+                      disabled={actionBusy}
+                      onClick={() => void runStopRuns(sub.id)}
+                      className="rounded-lg bg-bear/15 px-3 py-2 text-xs font-bold text-bear disabled:opacity-40"
+                    >
+                      Stop runs
+                    </button>
+                    <button
+                      disabled={actionBusy}
+                      onClick={() => void openTargetWindow(sub.user_id ?? "")}
+                      className="rounded-lg bg-gold-300 px-3 py-2 text-xs font-bold text-navy-950 disabled:opacity-40"
+                    >
+                      Target
+                    </button>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {([
@@ -547,6 +739,98 @@ export default function MambaAdminTab({ notify }: Props) {
                   </div>
                 </div>
               ))}
+              {/* ---- MAMBA ROBOT v2: Target window (one subscriber's open trades) ---- */}
+              {targetUserId && (
+                <div className="rounded-xl border border-gold-500/30 bg-surface p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-ink">
+                      Target window — {targetData?.user?.full_name ?? targetData?.user?.email ?? targetUserId}
+                    </p>
+                    <button onClick={() => { setTargetUserId(null); setTargetData(null); }} className="text-xs font-bold text-ink-soft/60 underline">Close</button>
+                  </div>
+                  {targetLoading || !targetData ? (
+                    <p className="mt-3 flex items-center gap-2 text-sm text-ink-soft/60"><Loader2 className="h-4 w-4 animate-spin" /> Loading open trades…</p>
+                  ) : (
+                    <div className="mt-3 space-y-3">
+                      <p className="text-xs text-ink-soft/60">
+                        {targetData.subscription.package_name} · Runs: <span className="font-bold text-ink">{targetData.runs_active ? `ACTIVE (${targetData.flow_direction === "decrease" ? "SELL" : "BUY"})` : "not active"}</span>
+                      </p>
+                      {targetData.runs_active && targetData.open_trades.length === 0 && (
+                        <div className="rounded-lg border border-border bg-surface-2 p-3">
+                          <p className="text-sm text-ink-soft/70">Runs are active but no trades are open yet today.</p>
+                          <input
+                            value={openTodayReason}
+                            onChange={(e) => setOpenTodayReason(e.target.value)}
+                            placeholder="Reason (≥ 3 characters)…"
+                            className="mt-2 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                          />
+                          <button
+                            disabled={targetBusy}
+                            onClick={() => void runOpenTodayTrades()}
+                            className="mt-2 rounded-lg bg-gold-300 px-4 py-2 text-xs font-bold text-navy-950 disabled:opacity-40"
+                          >
+                            {targetBusy ? "Opening…" : "Open today's trades"}
+                          </button>
+                        </div>
+                      )}
+                      {targetData.open_trades.map((t) => {
+                        const input = targetInputs[t.id] ?? { price: t.target_price !== null ? String(t.target_price) : "", reason: "" };
+                        const liveResult = t.live_result;
+                        return (
+                          <div key={t.id} className="rounded-lg border border-border bg-surface-2 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-bold text-ink">{t.asset_name} · {t.asset_symbol} <span className="font-mono text-xs text-ink-soft/50">{t.provider_trade_id}</span></p>
+                              <span className={`text-xs font-black ${t.direction === "SELL" ? "text-bear" : "text-bull"}`}>{t.direction}</span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft/70">
+                              <span>{t.asset_category}</span>
+                              <span>Stake: <span className="font-bold text-ink">{formatMoney(t.stake_amount)}</span></span>
+                              <span>Opened at: <span className="font-bold text-ink">{t.opening_price.toLocaleString("en-US", { maximumFractionDigits: 5 })}</span></span>
+                              <span>Live now: <span className="font-bold text-ink">{t.live_price !== null ? t.live_price.toLocaleString("en-US", { maximumFractionDigits: 5 }) : "Price unavailable"}</span></span>
+                              {liveResult !== null && (
+                                <span className="font-bold" style={{ color: liveResult >= 0 ? "#16C784" : "#F6465D" }}>
+                                  {liveResult >= 0 ? "+" : ""}{formatMoney(liveResult)} live
+                                </span>
+                              )}
+                              {!t.reading_live && <span>{t.live_reading_note ?? "Live reading starts once the target is set."}</span>}
+                            </div>
+                            {t.target_price !== null && (
+                              <p className="mt-1 text-xs text-ink-soft/60">Current target: <span className="font-bold text-ink">{t.target_price.toLocaleString("en-US", { maximumFractionDigits: 5 })}</span>{t.target_reason ? ` · ${t.target_reason}` : ""}</p>
+                            )}
+                            <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={input.price}
+                                onChange={(e) => setTargetInputs((prev) => ({ ...prev, [t.id]: { ...input, price: e.target.value } }))}
+                                placeholder="Target price"
+                                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                              />
+                              <input
+                                value={input.reason}
+                                onChange={(e) => setTargetInputs((prev) => ({ ...prev, [t.id]: { ...input, reason: e.target.value } }))}
+                                placeholder="Reason (≥ 3 characters)…"
+                                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                              />
+                              <button
+                                disabled={targetBusy}
+                                onClick={() => void runSetTradeTarget(t)}
+                                className="rounded-lg bg-bull/15 px-4 py-2 text-xs font-bold text-bull disabled:opacity-40"
+                              >
+                                Save target
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {targetData.open_trades.length === 0 && !targetData.runs_active && (
+                        <p className="text-sm text-ink-soft/50">No open trades — activate the trade runs first.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               <div>
                 <p className="mb-2 text-sm font-bold text-ink">Recent Mamba trades ({(userProfile.trades as MambaTrade[]).length})</p>
                 {(userProfile.trades as MambaTrade[]).length === 0 ? (
@@ -570,21 +854,48 @@ export default function MambaAdminTab({ notify }: Props) {
       {view === "trades" && (
         <div className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-3">
-            <select value={tradesStatus} onChange={(e) => { setTradesStatus(e.target.value); setTradesPage(0); }} className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-ink">
+            <select value={tradeRecordsStatus} onChange={(e) => { setTradeRecordsStatus(e.target.value); setTradeRecordsPage(0); }} className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-ink">
               <option value="">All statuses</option>
-              <option value="pending">Pending</option>
-              <option value="executing">Executing</option>
-              <option value="completed">Completed</option>
-              <option value="failed">Failed</option>
-              <option value="cancelled">Cancelled</option>
+              <option value="EXECUTING">Open (executing)</option>
+              <option value="SETTLED">Settled</option>
+              <option value="HELD">Held</option>
             </select>
+            <input
+              value={tradeRecordsUser}
+              onChange={(e) => { setTradeRecordsUser(e.target.value); setTradeRecordsPage(0); }}
+              placeholder="Filter by user ID…"
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-ink"
+            />
+            <input
+              value={tradeRecordsSymbol}
+              onChange={(e) => { setTradeRecordsSymbol(e.target.value); setTradeRecordsPage(0); }}
+              placeholder="Filter by asset (e.g. EURUSD)…"
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-ink"
+            />
             <a
-              href={mambaApi.admin.exportTradesUrl(tradesStatus)}
+              href={mambaApi.admin.exportTradeRecordsUrl(tradeRecordsStatus)}
               className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-xs font-bold text-ink"
             >
               <Download className="h-3.5 w-3.5" /> Export CSV
             </a>
-            <span className="text-xs text-ink-soft/50">{tradesTotal} trades</span>
+            <span className="text-xs text-ink-soft/50">{tradeRecordsTotal} robot trades</span>
+          </div>
+          {/* Settle due trades */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3">
+            <input
+              value={settleReason}
+              onChange={(e) => setSettleReason(e.target.value)}
+              placeholder="Settlement reason (≥ 3 characters)…"
+              className="min-w-[220px] flex-1 rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink"
+            />
+            <button
+              disabled={settleBusy}
+              onClick={() => void runSettleDueTrades()}
+              className="rounded-lg bg-gold-300 px-4 py-2 text-xs font-bold text-navy-950 disabled:opacity-40"
+            >
+              {settleBusy ? "Settling…" : "Settle due trades"}
+            </button>
+            {settleResult && <span className="text-xs font-bold text-bull">{settleResult}</span>}
           </div>
           <p className="mt-3 rounded-lg border border-gold-500/25 bg-gold-500/5 p-3 text-xs leading-5 text-ink-soft/70">
             Trades stay <span className="font-bold text-gold-300">pending / awaiting live execution configuration</span> until a real
@@ -592,38 +903,42 @@ export default function MambaAdminTab({ notify }: Props) {
             trades into winning trades — opening/closing prices and results are set only by the execution provider.
           </p>
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead>
                 <tr className="text-xs uppercase tracking-wider text-ink-soft/50">
                   <th className="pb-2 pr-3">Reference</th>
                   <th className="pb-2 pr-3">User</th>
                   <th className="pb-2 pr-3">Asset</th>
                   <th className="pb-2 pr-3">Direction</th>
-                  <th className="pb-2 pr-3">Duration</th>
-                  <th className="pb-2 pr-3">Placed</th>
-                  <th className="pb-2">Status</th>
+                  <th className="pb-2 pr-3">Stake</th>
+                  <th className="pb-2 pr-3">Opened</th>
+                  <th className="pb-2 pr-3">Status</th>
+                  <th className="pb-2">Result</th>
                 </tr>
               </thead>
               <tbody>
-                {trades.map((t) => (
+                {tradeRecords.map((t) => (
                   <tr key={t.id} className="border-t border-border">
-                    <td className="py-3 pr-3 font-mono text-xs font-bold text-ink">{t.reference}</td>
+                    <td className="py-3 pr-3 font-mono text-xs font-bold text-ink">{t.provider_trade_id}</td>
                     <td className="py-3 pr-3 font-mono text-xs text-ink-soft/60">{String(t.user_id ?? "").slice(0, 12)}…</td>
-                    <td className="py-3 pr-3 font-bold text-ink">{t.symbol}</td>
-                    <td className="py-3 pr-3 text-ink">{t.direction}</td>
-                    <td className="py-3 pr-3 text-ink">{t.duration_minutes}m</td>
-                    <td className="py-3 pr-3 text-ink-soft/70">{new Date(t.placed_at).toLocaleString()}</td>
-                    <td className="py-3">{statusPill(t.status)}</td>
+                    <td className="py-3 pr-3 font-bold text-ink">{t.asset_name}<span className="block text-xs font-normal text-ink-soft/50">{t.asset_symbol} · {t.asset_category}</span></td>
+                    <td className={`py-3 pr-3 font-bold ${t.direction === "SELL" ? "text-bear" : "text-bull"}`}>{t.direction}</td>
+                    <td className="py-3 pr-3 text-ink">{formatMoney(t.stake_amount)}</td>
+                    <td className="py-3 pr-3 text-ink-soft/70">{new Date(t.opened_at).toLocaleString()}</td>
+                    <td className="py-3 pr-3">{statusPill(t.status)}</td>
+                    <td className="py-3 font-bold" style={{ color: t.result_amount === null ? undefined : t.result_amount >= 0 ? "#16C784" : "#F6465D" }}>
+                      {t.result_amount === null ? "—" : `${t.result_amount >= 0 ? "+" : ""}${formatMoney(t.result_amount)}`}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {trades.length === 0 && <p className="py-8 text-center text-sm text-ink-soft/50">No trades match this filter.</p>}
+            {tradeRecords.length === 0 && <p className="py-8 text-center text-sm text-ink-soft/50">No robot trade records match this filter.</p>}
           </div>
           <div className="mt-4 flex items-center justify-between">
-            <button disabled={tradesPage === 0} onClick={() => setTradesPage((p) => Math.max(0, p - 1))} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40"><ChevronLeft className="h-3.5 w-3.5" /> Previous</button>
-            <span className="text-xs text-ink-soft/50">Page {tradesPage + 1} · {tradesTotal} total</span>
-            <button disabled={(tradesPage + 1) * PAGE_SIZE >= tradesTotal} onClick={() => setTradesPage((p) => p + 1)} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40">Next <ChevronRight className="h-3.5 w-3.5" /></button>
+            <button disabled={tradeRecordsPage === 0} onClick={() => setTradeRecordsPage((p) => Math.max(0, p - 1))} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40"><ChevronLeft className="h-3.5 w-3.5" /> Previous</button>
+            <span className="text-xs text-ink-soft/50">Page {tradeRecordsPage + 1} · {tradeRecordsTotal} total</span>
+            <button disabled={(tradeRecordsPage + 1) * PAGE_SIZE >= tradeRecordsTotal} onClick={() => setTradeRecordsPage((p) => p + 1)} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40">Next <ChevronRight className="h-3.5 w-3.5" /></button>
           </div>
         </div>
       )}
@@ -631,33 +946,58 @@ export default function MambaAdminTab({ notify }: Props) {
       {view === "annual" && (
         <div className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
           <p className="text-sm text-ink-soft/60">
-            Annual plans cost 12 × the monthly price. Approve a request first, then activate it — activation charges
-            the user's wallet once and starts a 365-day subscription. Declined requests cannot be activated.
+            Annual plans default to 12 × the monthly price. Approve a request at the price you set — the backend
+            charges exactly that price at activation — then activate it to start a 365-day subscription. Declined
+            requests cannot be activated.
           </p>
           <div className="mt-4 space-y-3">
             {annualRequests.length === 0 && <p className="py-6 text-center text-sm text-ink-soft/50">No annual requests.</p>}
             {annualRequests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
-                <div>
-                  <p className="font-bold text-ink">{r.full_name ?? r.email ?? r.user_id} — {r.package_name}</p>
-                  <p className="text-xs text-ink-soft/55">
-                    Requested {new Date(r.requested_at).toLocaleDateString()}
-                    {r.review_note ? ` · Note: ${r.review_note}` : ""}
-                    {r.activated_subscription_id ? " · Activated" : ""}
-                  </p>
+              <div key={r.id} className="rounded-xl border border-border bg-surface p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-ink">{r.full_name ?? r.email ?? r.user_id} — {r.package_name}</p>
+                    <p className="text-xs text-ink-soft/55">
+                      Requested {new Date(r.requested_at).toLocaleDateString()}
+                      {r.review_note ? ` · Note: ${r.review_note}` : ""}
+                      {r.activated_subscription_id ? " · Activated" : ""}
+                      {r.approved_price_usd !== undefined && r.approved_price_usd !== null ? ` · Approved price: ${formatMoney(r.approved_price_usd)}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {statusPill(r.status)}
+                    {r.status === "approved" && !r.activated_subscription_id && (
+                      <button onClick={() => void annualAction(r.id, "activate")} className="rounded-lg bg-gold-300 px-3 py-2 text-xs font-bold text-navy-950">Activate & charge wallet</button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {statusPill(r.status)}
-                  {r.status === "pending" && (
-                    <>
-                      <button onClick={() => void annualAction(r.id, "approve")} className="rounded-lg bg-bull/15 px-3 py-2 text-xs font-bold text-bull">Approve</button>
-                      <button onClick={() => void annualAction(r.id, "decline")} className="rounded-lg bg-bear/15 px-3 py-2 text-xs font-bold text-bear">Decline</button>
-                    </>
-                  )}
-                  {r.status === "approved" && !r.activated_subscription_id && (
-                    <button onClick={() => void annualAction(r.id, "activate")} className="rounded-lg bg-gold-300 px-3 py-2 text-xs font-bold text-navy-950">Activate & charge wallet</button>
-                  )}
-                </div>
+                {r.status === "pending" && (
+                  <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto_auto]">
+                    <label className="block">
+                      <span className="text-xs font-bold text-ink-soft/60">Approved price (USD)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={annualPrices[r.id] ?? ""}
+                        onChange={(e) => setAnnualPrices((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                        placeholder="12× monthly"
+                        className="mt-1 w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs font-bold text-ink-soft/60">Note</span>
+                      <input
+                        value={annualNotes[r.id] ?? ""}
+                        onChange={(e) => setAnnualNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                        placeholder="Note for the user (optional)…"
+                        className="mt-1 w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink"
+                      />
+                    </label>
+                    <button onClick={() => void annualAction(r.id, "approve")} className="self-end rounded-lg bg-bull/15 px-4 py-2 text-xs font-bold text-bull">Approve at this price</button>
+                    <button onClick={() => void annualAction(r.id, "decline")} className="self-end rounded-lg bg-bear/15 px-4 py-2 text-xs font-bold text-bear">Decline</button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -668,10 +1008,10 @@ export default function MambaAdminTab({ notify }: Props) {
         <div className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-ink-soft/60">
-              {packages.length} packages. Edits never change existing subscriptions — subscriptions snapshot package
-              details at purchase time.
+              {packages.length} packages. The catalogue is read-only — packages cannot be created, edited, archived,
+              or restored from the admin panel. Subscriptions snapshot package details at purchase time.
             </p>
-            <button onClick={() => startEditPackage(null)} className="rounded-lg bg-gold-300 px-4 py-2 text-sm font-bold text-navy-950">+ Create package</button>
+            <span className="rounded-full bg-gold-500/15 px-3 py-1 text-xs font-bold text-gold-300">READ-ONLY</span>
           </div>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
@@ -682,8 +1022,7 @@ export default function MambaAdminTab({ notify }: Props) {
                   <th className="pb-2 pr-3">Trades / day</th>
                   <th className="pb-2 pr-3">Strategy</th>
                   <th className="pb-2 pr-3">Priority</th>
-                  <th className="pb-2 pr-3">Sold</th>
-                  <th className="pb-2">Actions</th>
+                  <th className="pb-2">Sold</th>
                 </tr>
               </thead>
               <tbody>
@@ -697,72 +1036,80 @@ export default function MambaAdminTab({ notify }: Props) {
                     <td className="py-3 pr-3 text-ink">{p.trades_per_day}</td>
                     <td className="py-3 pr-3 text-ink">{p.strategy_access_level}</td>
                     <td className="py-3 pr-3 text-ink">{p.priority_execution}</td>
-                    <td className="py-3 pr-3 text-ink">{p.subscription_count ?? 0}</td>
-                    <td className="py-3">
-                      <div className="flex gap-2">
-                        <button onClick={() => startEditPackage(p)} className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-bold text-ink">Edit</button>
-                        {p.is_archived ? (
-                          <button onClick={async () => { await mambaApi.admin.restorePackage(p.id); notify("success", "Package restored."); await loadPackages(); }} className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-bold text-ink">Restore</button>
-                        ) : (
-                          <button onClick={async () => { if (window.confirm(`Archive ${p.name}? It will no longer be sold.`)) { await mambaApi.admin.archivePackage(p.id); notify("success", "Package archived."); await loadPackages(); } }} className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-bold text-bear">Archive</button>
-                        )}
-                      </div>
-                    </td>
+                    <td className="py-3 text-ink">{p.subscription_count ?? 0}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-
-          {(editingPackage !== null || creatingPackage) && (
-            <div className="mt-5 rounded-xl border border-gold-500/30 bg-surface p-4">
-              <p className="font-bold text-ink">{creatingPackage ? "Create package" : `Edit ${editingPackage?.name}`}</p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {([
-                  ["name", "Name"], ["price_usd", "Price / month (USD)"], ["trades_per_day", "Trades per day"],
-                  ["duration_days", "Duration (days)"], ["max_daily_volume_usd", "Max daily volume (USD)"],
-                  ["strategy_access_level", "Strategy access level"], ["priority_execution", "Priority execution (standard/priority/vip)"],
-                  ["trade_history_days", "Trade history (days)"], ["sort_order", "Sort order"],
-                ] as Array<[string, string]>).map(([key, label]) => (
-                  <label key={key} className="block">
-                    <span className="text-xs font-bold text-ink-soft/60">{label}</span>
-                    <input
-                      value={packageForm[key] ?? ""}
-                      onChange={(e) => setPackageForm((f) => ({ ...f, [key]: e.target.value }))}
-                      className="mt-1 w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink"
-                    />
-                  </label>
-                ))}
-                <label className="block sm:col-span-2">
-                  <span className="text-xs font-bold text-ink-soft/60">Asset categories (comma-separated)</span>
-                  <input value={packageForm.asset_categories ?? ""} onChange={(e) => setPackageForm((f) => ({ ...f, asset_categories: e.target.value }))} className="mt-1 w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink" />
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="text-xs font-bold text-ink-soft/60">Risk features (comma-separated)</span>
-                  <input value={packageForm.risk_features ?? ""} onChange={(e) => setPackageForm((f) => ({ ...f, risk_features: e.target.value }))} className="mt-1 w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink" />
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="text-xs font-bold text-ink-soft/60">Features (comma-separated)</span>
-                  <input value={packageForm.features ?? ""} onChange={(e) => setPackageForm((f) => ({ ...f, features: e.target.value }))} className="mt-1 w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink" />
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="text-xs font-bold text-ink-soft/60">Description</span>
-                  <input value={packageForm.description ?? ""} onChange={(e) => setPackageForm((f) => ({ ...f, description: e.target.value }))} className="mt-1 w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink" />
-                </label>
-              </div>
-              <div className="mt-4 flex gap-2">
-                <button onClick={() => void savePackage()} disabled={packageSaving} className="rounded-lg bg-gold-300 px-4 py-2 text-sm font-bold text-navy-950 disabled:opacity-50">
-                  {packageSaving ? "Saving…" : creatingPackage ? "Create package" : "Save changes"}
-                </button>
-                <button onClick={() => { setEditingPackage(null); setCreatingPackage(false); }} className="rounded-lg border border-border px-4 py-2 text-sm font-bold text-ink">Cancel</button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
       {view === "controls" && (
         <div className="space-y-4">
+          {/* MAMBA ROBOT v2: robot settings — each change asks for confirmation */}
+          <div className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+            <p className="font-bold text-ink">Robot settings (v2)</p>
+            <p className="mt-1 text-sm text-ink-soft/60">
+              These control the v2 subscription and trading flow. Every change is confirmed before it is applied and
+              recorded in the audit log.
+            </p>
+            {settings ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+                  <div>
+                    <p className="font-bold text-ink">New subscriptions</p>
+                    <p className="mt-1 text-xs text-ink-soft/60">When off, nobody can subscribe to a Mamba package.</p>
+                    <p className="mt-1 text-xs font-bold" style={{ color: settings.subscriptions_enabled ? "#16C784" : "#F6465D" }}>
+                      {settings.subscriptions_enabled ? "ON" : "OFF"}
+                    </p>
+                  </div>
+                  <button
+                    disabled={settingsBusy}
+                    onClick={() => void updateRobotSettings(
+                      { subscriptions_enabled: !settings.subscriptions_enabled },
+                      settings.subscriptions_enabled
+                        ? "Turn OFF new Mamba subscriptions? Nobody will be able to buy a Mamba package until you turn them back on."
+                        : "Turn ON new Mamba subscriptions? Users will be able to buy Mamba packages again.",
+                    )}
+                    className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink disabled:opacity-40"
+                  >
+                    {settings.subscriptions_enabled ? "Turn off" : "Turn on"}
+                  </button>
+                </div>
+                <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+                  <div>
+                    <p className="font-bold text-ink">Pause all Mamba trading</p>
+                    <p className="mt-1 text-xs text-ink-soft/60">Pauses robot trading for every subscriber.</p>
+                    <p className="mt-1 text-xs font-bold" style={{ color: settings.globally_paused ? "#F6465D" : "#16C784" }}>
+                      {settings.globally_paused ? "PAUSED" : "RUNNING"}
+                    </p>
+                  </div>
+                  <button
+                    disabled={settingsBusy}
+                    onClick={() => void updateRobotSettings(
+                      { globally_paused: !settings.globally_paused },
+                      settings.globally_paused
+                        ? "Resume all Mamba trading? Robot trading will run again for every subscriber with active runs."
+                        : "PAUSE all Mamba trading? Robot trading stops for every subscriber until you resume it.",
+                    )}
+                    className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink disabled:opacity-40"
+                  >
+                    {settings.globally_paused ? "Resume trading" : "Pause trading"}
+                  </button>
+                </div>
+                <div className="rounded-xl border border-border bg-surface p-4 text-sm">
+                  <p className="font-bold text-ink">Live execution</p>
+                  <p className="mt-1 text-xs text-ink-soft/60">
+                    Execution enabled: <span className="font-bold text-ink">{settings.execution_enabled ? "Yes" : "No"}</span>
+                    {" · "}Provider: <span className="font-bold text-gold-300">{settings.execution_provider_name || "none (not configured)"}</span>
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-ink-soft/50">Robot settings could not be loaded.</p>
+            )}
+          </div>
           <div className="rounded-2xl border border-bear/30 bg-bear/5 p-4 sm:p-5">
             <p className="flex items-center gap-2 font-bold text-ink"><ShieldAlert className="h-5 w-5 text-bear" /> Global Mamba controls</p>
             <p className="mt-1 text-sm text-ink-soft/60">Every change here is written to the immutable audit log with your admin identity, timestamp, and reason. Emergency actions ask for confirmation.</p>
@@ -847,28 +1194,43 @@ export default function MambaAdminTab({ notify }: Props) {
       {view === "audit" && (
         <div className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
           <p className="text-sm text-ink-soft/60">
-            Immutable record of every Mamba admin intervention — administrator, action, target, timestamp, and reason.
+            Immutable record of every Mamba admin intervention — administrator, action, target user, timestamp, and reason.
             Entries cannot be edited or deleted from the admin panel.
           </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <input
+              value={v2AuditAction}
+              onChange={(e) => { setV2AuditAction(e.target.value); setV2AuditPage(0); }}
+              placeholder="Filter by action (e.g. mamba_runs_activate)…"
+              className="min-w-[220px] flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-ink"
+            />
+            <input
+              value={v2AuditTarget}
+              onChange={(e) => { setV2AuditTarget(e.target.value); setV2AuditPage(0); }}
+              placeholder="Filter by target user ID…"
+              className="min-w-[220px] flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-ink"
+            />
+            <span className="text-xs text-ink-soft/50">{v2AuditTotal} entries</span>
+          </div>
           <div className="mt-4 space-y-2">
-            {auditLogs.length === 0 && <p className="py-6 text-center text-sm text-ink-soft/50">No audit entries yet.</p>}
-            {auditLogs.map((log) => (
-              <div key={String(log.id)} className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm">
+            {v2Audit.length === 0 && <p className="py-6 text-center text-sm text-ink-soft/50">No audit entries match this filter.</p>}
+            {v2Audit.map((log) => (
+              <div key={log.id} className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-bold text-ink">{String(log.action)}</p>
-                  <p className="text-xs text-ink-soft/50">{new Date(String(log.created_at)).toLocaleString()}</p>
+                  <p className="font-bold text-ink">{log.action}</p>
+                  <p className="text-xs text-ink-soft/50">{new Date(log.created_at).toLocaleString()}</p>
                 </div>
                 <p className="mt-0.5 text-xs text-ink-soft/60">
-                  Admin: {String(log.admin_email ?? log.admin_id)} · Target: {String(log.target_user_id ?? log.target_id ?? "—")}
-                  {log.reason ? ` · Reason: ${String(log.reason)}` : ""}
+                  Admin: {log.admin_email ?? log.admin_id} · Target user: {log.target_user_id ?? "—"}
+                  {log.reason ? ` · Reason: ${log.reason}` : ""}
                 </p>
               </div>
             ))}
           </div>
           <div className="mt-4 flex items-center justify-between">
-            <button disabled={auditPage === 0} onClick={() => setAuditPage((p) => Math.max(0, p - 1))} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40"><ChevronLeft className="h-3.5 w-3.5" /> Previous</button>
-            <span className="text-xs text-ink-soft/50">Page {auditPage + 1} · {auditTotal} entries</span>
-            <button disabled={(auditPage + 1) * PAGE_SIZE >= auditTotal} onClick={() => setAuditPage((p) => p + 1)} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40">Next <ChevronRight className="h-3.5 w-3.5" /></button>
+            <button disabled={v2AuditPage === 0} onClick={() => setV2AuditPage((p) => Math.max(0, p - 1))} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40"><ChevronLeft className="h-3.5 w-3.5" /> Previous</button>
+            <span className="text-xs text-ink-soft/50">Page {v2AuditPage + 1} · {v2AuditTotal} entries</span>
+            <button disabled={(v2AuditPage + 1) * PAGE_SIZE >= v2AuditTotal} onClick={() => setV2AuditPage((p) => p + 1)} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-40">Next <ChevronRight className="h-3.5 w-3.5" /></button>
           </div>
         </div>
       )}
