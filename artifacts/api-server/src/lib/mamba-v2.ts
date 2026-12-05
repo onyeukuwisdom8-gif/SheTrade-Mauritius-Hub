@@ -273,7 +273,7 @@ function termChargeUnits(monthlyPriceUnits: bigint, term: MambaV2Term): bigint {
 /* Money moves (both pots: main balance AND Mamba balance)             */
 /* ------------------------------------------------------------------ */
 
-async function chargeMambaWallet(
+export async function chargeMambaWallet(
   tx: any,
   userId: string,
   amountUnits: bigint,
@@ -480,16 +480,9 @@ export async function mambaSubscribe(
     const dup = (await tx.select().from(schema.mambaSubscriptionTransactions)
       .where(eq(schema.mambaSubscriptionTransactions.idempotencyKey, idempotencyKey)).limit(1))[0];
     if (dup) throw new MambaV2Error("This purchase was already processed.", 409, "DUPLICATE_PURCHASE");
-    const active = await getActiveSubscription(tx, userId);
-    if (active) {
-      const until = new Date(active.expiresAt).toISOString().slice(0, 10);
-      throw new MambaV2Error(
-        `You already have an active subscription: ${active.packageName}, running until ${until}.`,
-        409,
-        "ACTIVE_SUBSCRIPTION_EXISTS",
-        { package_name: active.packageName, package_id: active.packageId, expires_at: active.expiresAt, subscription_id: active.id },
-      );
-    }
+    // A customer may own more than one robot at once: a new purchase always
+    // creates a NEW subscription, even if they already have an active one.
+    // Each robot is paid for from the Mamba balance (chargeMambaWallet below).
     const now = new Date();
     const expiresAt = new Date(now.getTime() + termInfo.days * 24 * 60 * 60 * 1000);
     const subscriptionId = crypto.randomUUID();
