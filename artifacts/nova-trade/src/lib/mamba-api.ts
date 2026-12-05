@@ -45,6 +45,122 @@ export interface MambaSubscription {
   cancelled_at: string | null;
   suspended_reason: string | null;
   paused_by_admin: boolean;
+  // MAMBA ROBOT v2
+  term?: string;
+  charged_amount?: number;
+  runs_active?: boolean;
+  flow_direction?: string | null;
+  runs_activated_at?: string | null;
+  runs_activated_by?: string | null;
+}
+
+/** MAMBA ROBOT v2 subscription terms. Quarterly / Half year / Annual are 10% off. */
+export type MambaTerm = "MONTHLY" | "QUARTERLY" | "HALF_YEAR" | "ANNUAL";
+export const MAMBA_V2_TERMS: Record<MambaTerm, { label: string; days: number; multiplier: string; note: string }> = {
+  MONTHLY: { label: "Monthly", days: 30, multiplier: "1× monthly price", note: "Full price" },
+  QUARTERLY: { label: "Quarterly", days: 90, multiplier: "3× monthly price", note: "10% off" },
+  HALF_YEAR: { label: "Half year", days: 180, multiplier: "6× monthly price", note: "10% off" },
+  ANNUAL: { label: "Annual", days: 365, multiplier: "12× monthly price", note: "10% off" },
+};
+
+/** One robot trade record (v2). Reference is MB-1000, MB-1001, ... */
+export interface MambaTradeRecord {
+  id: string;
+  user_id: string | null;
+  subscription_id: string;
+  provider_trade_id: string;
+  asset_symbol: string;
+  asset_name: string;
+  asset_category: string;
+  direction: string;
+  trade_date: string;
+  seq: number;
+  opened_at: string;
+  closes_at: string;
+  closed_at: string | null;
+  duration_seconds: number;
+  status: string;
+  stake_amount: number;
+  score_at_open: number | null;
+  score_label_at_open: string | null;
+  target_price: number | null;
+  target_set_at: string | null;
+  target_set_by: string | null;
+  target_reason: string | null;
+  opening_price: number;
+  closing_price: number | null;
+  result_amount: number | null;
+  fees: number;
+  price_source: string;
+  price_unavailable: boolean;
+  // Live fields (computed at read time)
+  live_price: number | null;
+  live_result: number | null;
+  reading_live: boolean;
+  live_reading_note: string | null;
+  time_left_seconds: number;
+}
+
+export interface MambaMarketFlowAsset {
+  asset_symbol: string;
+  asset_name: string;
+  category: string;
+  direction: string | null;
+  price: number | null;
+  price_available: boolean;
+  score: number | null;
+  score_label: string | null;
+  price_source: string;
+  trade_ref: string | null;
+  reading_live: boolean;
+  note?: string;
+}
+
+export interface MambaMarketFlow {
+  has_subscription: boolean;
+  runs_active: boolean;
+  flow_direction: string | null;
+  subscription: MambaSubscription | null;
+  trade_date: string;
+  allowance: number;
+  trades_opened_today: number;
+  trades: MambaTradeRecord[];
+  assets: MambaMarketFlowAsset[];
+  note: string | null;
+}
+
+export interface MambaDepositRequest {
+  id: string;
+  user_id: string | null;
+  amount: number;
+  method: string | null;
+  status: string;
+  reference: string | null;
+  admin_notes: string | null;
+  processed_by: string | null;
+  processed_at: string | null;
+  is_mamba: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MambaRobotSettings {
+  id: string;
+  subscriptions_enabled: boolean;
+  execution_enabled: boolean;
+  globally_paused: boolean;
+  execution_provider_name: string;
+}
+
+export interface MambaAdminAuditEntry {
+  id: string;
+  admin_id: string;
+  admin_email: string | null;
+  target_user_id: string | null;
+  action: string;
+  reason: string;
+  details: Record<string, unknown> | null;
+  created_at: string;
 }
 
 export interface MambaAllowance {
@@ -90,6 +206,8 @@ export interface MambaAnnualRequest {
   reviewed_by: string | null;
   review_note: string | null;
   activated_subscription_id: string | null;
+  // MAMBA ROBOT v2: price the admin set when approving (charged at activation).
+  approved_price_usd?: number | null;
 }
 
 export interface MambaStatus {
@@ -102,6 +220,8 @@ export interface MambaStatus {
   allowance: MambaAllowance | null;
   totals: { total: number; completed: number; pending: number; failed: number; cancelled: number };
   wallet_balance: number;
+  // MAMBA ROBOT v2: the Mamba-earmarked slice of the account.
+  mamba_balance: number;
   annual_requests: MambaAnnualRequest[];
 }
 
@@ -164,6 +284,31 @@ export const mambaApi = {
       method: "POST",
       body: JSON.stringify({ package_id: packageId, idempotency_key: idempotencyKey }),
     }),
+  // ---- MAMBA ROBOT v2: Subscribe with a term (paid from the Mamba balance) ----
+  subscribeWithTerm: (packageId: string, term: MambaTerm, idempotencyKey: string) =>
+    request<{
+      subscription: MambaSubscription; type: string; term: MambaTerm; charged_amount: number;
+      balance: { newAvailable: number; newCash: number; newTotal: number; newMambaBalance: number; currency: string } | null;
+      duplicate?: boolean; idempotency_key: string;
+    }>("/subscribe", {
+      method: "POST",
+      body: JSON.stringify({ package_id: packageId, term, idempotency_key: idempotencyKey }),
+    }),
+  getMarketFlow: () => request<MambaMarketFlow>("/market-flow"),
+  getTradeRecords: (params: { limit?: number; offset?: number; status?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (params.limit) q.set("limit", String(params.limit));
+    if (params.offset) q.set("offset", String(params.offset));
+    if (params.status) q.set("status", params.status);
+    const suffix = q.toString();
+    return request<{ trades: MambaTradeRecord[]; total: number; limit: number; offset: number }>(`/trade-records${suffix ? `?${suffix}` : ""}`);
+  },
+  createMambaDeposit: (args: { amount: number; payment_reference: string; method?: string }) =>
+    request<{ deposit_request: MambaDepositRequest; note: string }>("/deposits", {
+      method: "POST",
+      body: JSON.stringify({ amount: args.amount, payment_reference: args.payment_reference, method: args.method ?? "bank" }),
+    }),
+  getMambaDeposits: () => request<{ deposits: MambaDepositRequest[] }>("/deposits"),
   getAnnualRequests: () => request<{ requests: MambaAnnualRequest[] }>("/annual-requests"),
   submitAnnualRequest: (packageId: string) =>
     request<{ request: MambaAnnualRequest; annual_price_usd: number; note: string }>("/annual-request", {
@@ -198,6 +343,8 @@ export const mambaApi = {
         trades_today: number; revenue_today_usd: number; execution_configured: boolean;
         execution_provider: string; global_trading_paused: boolean; emergency_shutdown: boolean;
         new_subscriptions_enabled: boolean; automated_execution_enabled: boolean;
+        // MAMBA ROBOT v2 robot trade records
+        trade_records_today: number; trade_records_total: number; open_trade_records: number;
       }>("/admin/overview"),
     getSubscriptions: (params: { limit?: number; offset?: number; status?: string; search?: string; sort?: string; order?: string } = {}) => {
       const q = new URLSearchParams();
@@ -208,14 +355,14 @@ export const mambaApi = {
       if (params.sort) q.set("sort", params.sort);
       if (params.order) q.set("order", params.order);
       const suffix = q.toString();
-      return request<{ subscriptions: Array<MambaSubscription & { full_name: string | null; email: string | null; username: string | null; account_balance: number; trades_used_today: number; trades_limit_today: number; total_trades: number }>; total: number; limit: number; offset: number }>(
+      return request<{ subscriptions: Array<MambaSubscription & { full_name: string | null; email: string | null; username: string | null; account_balance: number; mamba_balance: number; trades_used_today: number; trades_limit_today: number; total_trades: number }>; total: number; limit: number; offset: number }>(
         `/admin/subscriptions${suffix ? `?${suffix}` : ""}`,
       );
     },
     getUserProfile: (userId: string) =>
       request<{
-        profile: Record<string, unknown>; account_balance: number;
-        subscriptions: MambaSubscription[]; trades: MambaTrade[];
+        profile: Record<string, unknown>; account_balance: number; mamba_balance: number;
+        subscriptions: MambaSubscription[]; trades: MambaTrade[]; trade_records: MambaTradeRecord[];
         annual_requests: MambaAnnualRequest[]; subscription_transactions: Array<Record<string, unknown>>;
       }>(`/admin/subscriptions/${encodeURIComponent(userId)}`),
     subscriptionAction: (id: string, action: string, extra: Record<string, unknown> = {}) =>
@@ -237,9 +384,10 @@ export const mambaApi = {
       request<{ requests: Array<MambaAnnualRequest & { full_name: string | null; email: string | null }> }>(
         `/admin/annual-requests${status ? `?status=${encodeURIComponent(status)}` : ""}`,
       ),
-    approveAnnual: (id: string, note = "") =>
+    approveAnnual: (id: string, note = "", approvedPriceUsd?: number) =>
       request<{ request: MambaAnnualRequest; note: string }>(`/admin/annual-requests/${encodeURIComponent(id)}/approve`, {
-        method: "POST", body: JSON.stringify({ note }),
+        method: "POST",
+        body: JSON.stringify({ note, ...(approvedPriceUsd !== undefined ? { approved_price_usd: approvedPriceUsd } : {}) }),
       }),
     declineAnnual: (id: string, note = "") =>
       request<{ request: MambaAnnualRequest }>(`/admin/annual-requests/${encodeURIComponent(id)}/decline`, {
@@ -274,6 +422,70 @@ export const mambaApi = {
       );
     },
     exportTradesUrl: (status = "") => `${API}/admin/export/trades${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+
+    // ---- MAMBA ROBOT v2: runs, targets, trade records, settings, audit ----
+    setRuns: (subscriptionId: string, direction: "increase" | "decrease", reason: string) =>
+      request<{ subscription: MambaSubscription; already_active: boolean }>(
+        `/admin/subscriptions/${encodeURIComponent(subscriptionId)}/runs`,
+        { method: "POST", body: JSON.stringify({ direction, reason }) },
+      ),
+    stopRuns: (subscriptionId: string, reason: string) =>
+      request<{ subscription: MambaSubscription; already_stopped: boolean }>(
+        `/admin/subscriptions/${encodeURIComponent(subscriptionId)}/runs/stop`,
+        { method: "POST", body: JSON.stringify({ reason }) },
+      ),
+    getOpenTrades: (userId: string) =>
+      request<{
+        subscription: MambaSubscription;
+        user: { id: string; full_name: string | null; email: string | null } | null;
+        runs_active: boolean; flow_direction: string | null;
+        open_trades: MambaTradeRecord[]; can_open_today: boolean;
+      }>(`/admin/subscriptions/${encodeURIComponent(userId)}/open-trades`),
+    openTodayTrades: (userId: string, reason: string) =>
+      request<{
+        opened: MambaTradeRecord[]; already_open: boolean; trade_date: string;
+        total_stake: number; skipped: Array<{ asset: string; reason: string }>;
+      }>(`/admin/subscriptions/${encodeURIComponent(userId)}/open-today`, {
+        method: "POST", body: JSON.stringify({ reason }),
+      }),
+    setTradeTarget: (tradeId: string, targetPrice: number, reason: string) =>
+      request<{ trade: MambaTradeRecord }>(`/admin/trade-records/${encodeURIComponent(tradeId)}/target`, {
+        method: "POST", body: JSON.stringify({ target_price: targetPrice, reason }),
+      }),
+    getTradeRecords: (params: { limit?: number; offset?: number; status?: string; user_id?: string; symbol?: string } = {}) => {
+      const q = new URLSearchParams();
+      if (params.limit) q.set("limit", String(params.limit));
+      if (params.offset) q.set("offset", String(params.offset));
+      if (params.status) q.set("status", params.status);
+      if (params.user_id) q.set("user_id", params.user_id);
+      if (params.symbol) q.set("symbol", params.symbol);
+      const suffix = q.toString();
+      return request<{ trades: MambaTradeRecord[]; total: number; limit: number; offset: number }>(
+        `/admin/trade-records${suffix ? `?${suffix}` : ""}`,
+      );
+    },
+    exportTradeRecordsUrl: (status = "") => `${API}/admin/export/trade-records${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+    getSettings: () =>
+      request<{ settings: MambaRobotSettings; execution_configured: boolean }>("/admin/settings"),
+    updateSettings: (patch: Partial<Omit<MambaRobotSettings, "id">>, reason: string) =>
+      request<{ settings: MambaRobotSettings }>("/admin/settings", {
+        method: "PATCH", body: JSON.stringify({ ...patch, reason }),
+      }),
+    getV2AuditLog: (params: { limit?: number; offset?: number; action?: string; target_user_id?: string } = {}) => {
+      const q = new URLSearchParams();
+      if (params.limit) q.set("limit", String(params.limit));
+      if (params.offset) q.set("offset", String(params.offset));
+      if (params.action) q.set("action", params.action);
+      if (params.target_user_id) q.set("target_user_id", params.target_user_id);
+      const suffix = q.toString();
+      return request<{ logs: MambaAdminAuditEntry[]; total: number; limit: number; offset: number }>(
+        `/admin/audit${suffix ? `?${suffix}` : ""}`,
+      );
+    },
+    settleDueTrades: (reason: string, limit = 200) =>
+      request<{ settled: number; held: number; skipped: number; checked: number; trades: MambaTradeRecord[] }>(
+        "/admin/settle", { method: "POST", body: JSON.stringify({ reason, limit }) },
+      ),
   },
 };
 
