@@ -43,7 +43,6 @@ export default function MambaOverviewCard({ onNavigate }: { onNavigate: (tab: Da
   const subscription = status.subscription;
   const allowance = status.allowance;
   const hasActiveSub = subscription?.status === "active";
-  const runsGated = Boolean(hasActiveSub && flow?.has_subscription && !flow.runs_active);
   const openTrades = (flow?.trades ?? []).filter((t) => t.status === "EXECUTING").length;
   const daysLeft = subscription
     ? Math.max(0, Math.ceil((new Date(subscription.expires_at).getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
@@ -76,27 +75,18 @@ export default function MambaOverviewCard({ onNavigate }: { onNavigate: (tab: Da
                 <span className="inline-flex items-center gap-1" style={{ color: "#16C784" }}>
                   <Zap className="h-3.5 w-3.5" /> {subscription!.package_name} active
                 </span>
-                {runsGated ? (
-                  <span style={{ color: "#D4A843" }}>
-                    Your live dashboard goes live once the company approves the trade runs.
+                {/* Trades go live the moment the subscriber places them — no
+                    company approval wait, so this card never says the
+                    dashboard is waiting for the runs to be approved. */}
+                {openTrades > 0 && (
+                  <span style={{ color: "#8B98AD" }}>
+                    {flow?.trades_opened_today ?? 0} trades opened today · {openTrades} open now
                   </span>
-                ) : flow?.runs_active ? (
-                  <>
-                    <span style={{ color: "#8B98AD" }}>
-                      {flow.trades_opened_today} trades opened today · {openTrades} open now
-                    </span>
-                    {allowance && (
-                      <span style={{ color: "#8B98AD" }}>
-                        {allowance.remaining} / {allowance.limit} trades left today
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  allowance && (
-                    <span style={{ color: "#8B98AD" }}>
-                      {allowance.remaining} / {allowance.limit} trades left today
-                    </span>
-                  )
+                )}
+                {allowance && (
+                  <span style={{ color: "#8B98AD" }}>
+                    {allowance.remaining} / {allowance.limit} trades left today
+                  </span>
                 )}
                 {daysLeft !== null && (
                   <span className="inline-flex items-center gap-1" style={{ color: "#8B98AD" }}>

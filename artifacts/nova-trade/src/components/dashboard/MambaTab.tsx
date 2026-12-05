@@ -297,9 +297,12 @@ export default function MambaTab({ notify, onNavigate }: Props) {
       setSelectedPackage(null);
       await loadAll();
     } catch (e) {
-      if (e instanceof MambaApiError && e.code === "INSUFFICIENT_WALLET_BALANCE" && e.details) {
+      // Mamba subscriptions are paid from the Mamba balance. When it cannot
+      // cover the price, show the shortfall and send the user to the Mamba
+      // deposit form — never a false "success".
+      if (e instanceof MambaApiError && (e.code === "INSUFFICIENT_WALLET_BALANCE" || e.code === "INSUFFICIENT_MAMBA_BALANCE") && e.details) {
         setInsufficient({
-          balance: Number(e.details.balance ?? 0),
+          balance: Number(e.details.mamba_balance ?? e.details.balance ?? 0),
           price: Number(e.details.price ?? pkg.price_usd),
           shortfall: Number(e.details.shortfall ?? 0),
         });
@@ -1160,7 +1163,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
                         border: `1px solid ${isCurrent ? DARK.border : "transparent"}`,
                       }}
                     >
-                      {isCurrent ? "Current plan" : subscription ? "Upgrade" : "ACTIVATE SUBSCRIPTION"}
+                      {isCurrent ? "Current plan" : subscription ? "Add robot" : "ACTIVATE SUBSCRIPTION"}
                     </button>
                     <button
                       onClick={() => toggleCompare(pkg.id)}
@@ -1204,34 +1207,35 @@ export default function MambaTab({ notify, onNavigate }: Props) {
                 style={{ borderColor: DARK.border, background: DARK.panel }}
                 onClick={(e) => e.stopPropagation()}
               >
-                <h3 className="text-lg font-black">{subscription ? "Upgrade to" : "Activate"} {selectedPackage.name}</h3>
+                <h3 className="text-lg font-black">{subscription ? "Add" : "Activate"} {selectedPackage.name}</h3>
                 <div className="mt-4 space-y-2 text-sm">
                   <div className="flex justify-between"><span style={{ color: DARK.dim }}>Price</span><span className="font-black">{formatMoney(selectedPackage.price_usd)} / month</span></div>
                   <div className="flex justify-between"><span style={{ color: DARK.dim }}>Duration</span><span className="font-bold">30 days</span></div>
                   <div className="flex justify-between"><span style={{ color: DARK.dim }}>Daily trades</span><span className="font-bold">{selectedPackage.trades_per_day} / day</span></div>
-                  <div className="flex justify-between"><span style={{ color: DARK.dim }}>Wallet balance</span><span className="font-bold">{formatMoney(status?.wallet_balance ?? 0)}</span></div>
+                  <div className="flex justify-between"><span style={{ color: DARK.dim }}>Mamba balance</span><span className="font-bold">{formatMoney(status?.mamba_balance ?? 0)}</span></div>
                   <div className="flex justify-between"><span style={{ color: DARK.dim }}>Expires</span><span className="font-bold">{new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString()}</span></div>
                 </div>
                 {insufficient && (
                   <div className="mt-4 rounded-xl border p-4" style={{ borderColor: "rgba(246,70,93,0.45)", background: "rgba(246,70,93,0.08)" }}>
-                    <p className="flex items-center gap-2 font-black" style={{ color: DARK.red }}><XCircle className="h-4 w-4" /> INSUFFICIENT WALLET BALANCE</p>
+                    <p className="flex items-center gap-2 font-black" style={{ color: DARK.red }}><XCircle className="h-4 w-4" /> INSUFFICIENT MAMBA BALANCE</p>
                     <div className="mt-2 space-y-1 text-sm">
-                      <p style={{ color: DARK.dim }}>Available balance: <span className="font-bold" style={{ color: DARK.text }}>{formatMoney(insufficient.balance)}</span></p>
+                      <p style={{ color: DARK.dim }}>Mamba balance: <span className="font-bold" style={{ color: DARK.text }}>{formatMoney(insufficient.balance)}</span></p>
                       <p style={{ color: DARK.dim }}>Subscription price: <span className="font-bold" style={{ color: DARK.text }}>{formatMoney(insufficient.price)}</span></p>
                       <p style={{ color: DARK.dim }}>Still needed: <span className="font-bold" style={{ color: DARK.red }}>{formatMoney(insufficient.shortfall)}</span></p>
                     </div>
                     <button
-                      onClick={() => onNavigate("wallet")}
+                      onClick={scrollToDepositForm}
                       className="mt-3 w-full rounded-lg py-2.5 text-sm font-black"
                       style={{ background: DARK.gold, color: "#1A1405" }}
                     >
-                      FUND MY ACCOUNT
+                      Go to the Mamba deposit form
                     </button>
                   </div>
                 )}
                 <p className="mt-3 text-[11px] leading-5" style={{ color: DARK.dim }}>
-                  The price is deducted from your wallet exactly once. Trade allowances are permitted executions,
-                  not guaranteed profits or returns.
+                  The price is deducted from your Mamba balance exactly once. You can own more than one robot at
+                  once — each one is paid for separately from your Mamba balance. Trade allowances are permitted
+                  executions, not guaranteed profits or returns.
                 </p>
                 <div className="mt-4 flex gap-2">
                   <button
