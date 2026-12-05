@@ -24,7 +24,7 @@ export function useAdminRpc(): { rpcWithRetry: AdminRpc; requestWithRetry: Admin
           data: null,
           error: {
             code: typeof body?.code === 'string' ? body.code : undefined,
-            message: typeof body?.error === 'string' ? body.error : `Admin preflight failed (${response.status})`,
+            message: typeof body?.error === 'string' ? body.error : `Company preflight failed (${response.status})`,
           },
         };
       }

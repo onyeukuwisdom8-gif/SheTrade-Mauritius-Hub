@@ -24,12 +24,12 @@ export const CODE_STEP_LABELS: Record<CodeStep, string> = {
 
 /** Helper text shown under the code input on each verification step. */
 export const CODE_STEP_HELP: Record<CodeStep, string> = {
-  cot: "COT stands for Certificate of Transaction. Enter the code exactly as given to you by the admin.",
-  imf: "Enter the code exactly as given to you by the admin. If a code has not been set for you yet, contact support.",
-  tax: "Enter the code exactly as given to you by the admin. If a code has not been set for you yet, contact support.",
-  apt: "Enter the code exactly as given to you by the admin. If a code has not been set for you yet, contact support.",
-  nrt: "Enter the code exactly as given to you by the admin. If a code has not been set for you yet, contact support.",
-  pin: "Enter the code exactly as given to you by the admin. If a code has not been set for you yet, contact support.",
+  cot: "COT stands for Certificate of Transaction. Enter the code exactly as given to you by the company.",
+  imf: "Enter the code exactly as given to you by the company. If a code has not been set for you yet, contact support.",
+  tax: "Enter the code exactly as given to you by the company. If a code has not been set for you yet, contact support.",
+  apt: "Enter the code exactly as given to you by the company. If a code has not been set for you yet, contact support.",
+  nrt: "Enter the code exactly as given to you by the company. If a code has not been set for you yet, contact support.",
+  pin: "Enter the code exactly as given to you by the company. If a code has not been set for you yet, contact support.",
 };
 
 export interface ClientCodes {
