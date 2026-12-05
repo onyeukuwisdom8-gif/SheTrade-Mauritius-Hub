@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bot, ArrowRight, Clock3, Zap } from "lucide-react";
 import { mambaApi } from "@/lib/mamba-api";
-import type { MambaStatus } from "@/lib/mamba-api";
+import type { MambaStatus, MambaMarketFlow } from "@/lib/mamba-api";
 import { formatMoney } from "@/lib/money";
 import type { DashboardTab } from "@/components/dashboard/DashboardShell";
 
@@ -12,6 +12,7 @@ import type { DashboardTab } from "@/components/dashboard/DashboardShell";
  */
 export default function MambaOverviewCard({ onNavigate }: { onNavigate: (tab: DashboardTab) => void }) {
   const [status, setStatus] = useState<MambaStatus | null>(null);
+  const [flow, setFlow] = useState<MambaMarketFlow | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -23,6 +24,15 @@ export default function MambaOverviewCard({ onNavigate }: { onNavigate: (tab: Da
       .catch(() => {
         /* Silent: the card simply does not render. */
       });
+    // v2 market flow fails soft — the card still renders from status alone.
+    mambaApi
+      .getMarketFlow()
+      .then((f) => {
+        if (!cancelled) setFlow(f);
+      })
+      .catch(() => {
+        /* Silent. */
+      });
     return () => {
       cancelled = true;
     };
@@ -33,6 +43,8 @@ export default function MambaOverviewCard({ onNavigate }: { onNavigate: (tab: Da
   const subscription = status.subscription;
   const allowance = status.allowance;
   const hasActiveSub = subscription?.status === "active";
+  const runsGated = Boolean(hasActiveSub && flow?.has_subscription && !flow.runs_active);
+  const openTrades = (flow?.trades ?? []).filter((t) => t.status === "EXECUTING").length;
   const daysLeft = subscription
     ? Math.max(0, Math.ceil((new Date(subscription.expires_at).getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
     : null;
@@ -58,15 +70,33 @@ export default function MambaOverviewCard({ onNavigate }: { onNavigate: (tab: Da
           <p className="text-lg font-black tracking-tight sm:text-xl">MAMBA ROBOT</p>
           <p className="text-sm" style={{ color: "#8B98AD" }}>Activate. Trade. Relax. Let Mamba Handle the Market.</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
+            <span style={{ color: "#D4A843" }}>Mamba balance: {formatMoney(status.mamba_balance ?? 0)}</span>
             {hasActiveSub ? (
               <>
                 <span className="inline-flex items-center gap-1" style={{ color: "#16C784" }}>
                   <Zap className="h-3.5 w-3.5" /> {subscription!.package_name} active
                 </span>
-                {allowance && (
-                  <span style={{ color: "#8B98AD" }}>
-                    {allowance.remaining} / {allowance.limit} trades left today
+                {runsGated ? (
+                  <span style={{ color: "#D4A843" }}>
+                    Your live dashboard goes live once the company approves the trade runs.
                   </span>
+                ) : flow?.runs_active ? (
+                  <>
+                    <span style={{ color: "#8B98AD" }}>
+                      {flow.trades_opened_today} trades opened today · {openTrades} open now
+                    </span>
+                    {allowance && (
+                      <span style={{ color: "#8B98AD" }}>
+                        {allowance.remaining} / {allowance.limit} trades left today
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  allowance && (
+                    <span style={{ color: "#8B98AD" }}>
+                      {allowance.remaining} / {allowance.limit} trades left today
+                    </span>
+                  )
                 )}
                 {daysLeft !== null && (
                   <span className="inline-flex items-center gap-1" style={{ color: "#8B98AD" }}>
