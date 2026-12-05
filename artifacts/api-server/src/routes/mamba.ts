@@ -31,6 +31,7 @@ import {
 } from "../lib/mamba-execution";
 import {
   MambaV2Error,
+  chargeMambaWallet,
   enrichTradeRecord,
   getMambaMarketFlow,
   getMambaRobotSettings,
@@ -662,8 +663,12 @@ mamba.post("/subscribe", async (req, res) => {
           // Renewal extends from the current expiry so no paid days are lost.
           expiresAt = new Date(Math.max(new Date(current.expiresAt).getTime(), now.getTime()) + durationMs);
         } else {
-          type = "upgrade";
-          subscriptionId = current.id;
+          // A customer may own more than one robot at once: buying a
+          // different package adds a NEW robot (a new subscription) instead
+          // of replacing the one they already own. The new robot is paid
+          // for from the Mamba balance, like every other subscription.
+          type = "purchase";
+          subscriptionId = crypto.randomUUID();
           activatedAt = now;
           expiresAt = new Date(now.getTime() + durationMs);
         }
@@ -673,10 +678,15 @@ mamba.post("/subscribe", async (req, res) => {
         activatedAt = now;
         expiresAt = new Date(now.getTime() + durationMs);
       }
-      const balances = await chargeWallet(tx, userId, priceUnits, {
+      // Mamba subscriptions are paid from the Mamba balance. chargeMambaWallet
+      // refuses the purchase when the Mamba balance cannot cover the price —
+      // an upgrade can never "succeed" with a 0 Mamba balance.
+      const balances = await chargeMambaWallet(tx, userId, priceUnits, {
         description: `Mamba Robot ${type}: ${pkg.name} ($${Number(pkg.priceUsd).toLocaleString("en-US")})`,
         reference: subscriptionId,
         idempotencyKey,
+        eventType: "SUBSCRIPTION",
+        txType: "mamba_subscription",
         metadata: { packageId: pkg.id, packageName: pkg.name, mambaType: type },
       });
       const subValues = {
@@ -698,7 +708,9 @@ mamba.post("/subscribe", async (req, res) => {
         updatedAt: now,
       };
       let subscription: any;
-      if (current && (type === "renewal" || type === "upgrade" || current.id === subscriptionId)) {
+      // Renewal (same package) and re-activating an expired row update the
+      // existing subscription; a new robot is always a fresh insert.
+      if (current && current.id === subscriptionId) {
         subscription = (await tx.update(schema.mambaSubscriptions).set(subValues)
           .where(eq(schema.mambaSubscriptions.id, subscriptionId)).returning())[0];
       } else {
@@ -711,7 +723,7 @@ mamba.post("/subscribe", async (req, res) => {
       });
       await tx.insert(schema.notifications).values({
         id: crypto.randomUUID(), userId,
-        title: type === "renewal" ? "Mamba Robot subscription renewed" : type === "upgrade" ? "Mamba Robot subscription upgraded" : "Mamba Robot subscription activated",
+        title: type === "renewal" ? "Mamba Robot subscription renewed" : "Mamba Robot subscription activated",
         message: `${pkg.name} is active until ${expiresAt.toISOString().slice(0, 10)}. ${pkg.tradesPerDay} Mamba trades per day.`,
         type: "mamba_subscription", read: false,
         metadata: { subscriptionId: subscription.id, packageId: pkg.id },
@@ -1359,16 +1371,18 @@ mamba.post("/admin/annual-requests/:id/activate", async (req, res) => {
     const priceUnits = decimalUnits(annualPriceUsd, "Annual price", { positive: true });
     const result = await db.transaction(async (tx: any) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${request.userId}))`);
-      const active = await getActiveSubscription(tx, request.userId);
-      if (active) {
-        throw new MambaError("The user already has an active Mamba subscription. Suspend or cancel it before activating an annual plan.", 409, "ACTIVE_SUBSCRIPTION_EXISTS");
-      }
+      // A customer may own more than one robot at once, so an approved annual
+      // adds a robot even if they already have an active subscription.
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
-      const balances = await chargeWallet(tx, request.userId, priceUnits, {
+      // Annual plans are paid from the Mamba balance, like every Mamba
+      // subscription. The purchase is refused when it cannot cover the price.
+      const balances = await chargeMambaWallet(tx, request.userId, priceUnits, {
         description: `Mamba Robot annual: ${pkg.name} (${priceLabel})`,
         reference: request.id,
         idempotencyKey,
+        eventType: "SUBSCRIPTION",
+        txType: "mamba_subscription",
         metadata: { packageId: pkg.id, packageName: pkg.name, mambaType: "annual" },
       });
       const subscription = (await tx.insert(schema.mambaSubscriptions).values({
