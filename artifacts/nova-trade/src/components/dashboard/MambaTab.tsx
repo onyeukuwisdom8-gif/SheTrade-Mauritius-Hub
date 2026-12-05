@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bot,
   Zap,
-  Clock3,
   CalendarDays,
   TrendingUp,
   Wallet,
@@ -137,7 +136,6 @@ export default function MambaTab({ notify, onNavigate }: Props) {
   // Trading terminal state
   const [symbol, setSymbol] = useState("EURUSD");
   const [direction, setDirection] = useState<"long" | "short">("long");
-  const [duration, setDuration] = useState(15);
   const [quote, setQuote] = useState<{ price: number | null; asOf: string } | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [priceTrail, setPriceTrail] = useState<number[]>([]);
@@ -269,15 +267,16 @@ export default function MambaTab({ notify, onNavigate }: Props) {
     }
     setPlacing(true);
     try {
-      const result = await mambaApi.placeTrade({ symbol, direction, duration_minutes: duration });
+      const result = await mambaApi.placeTrade({ symbol, direction });
       notify(
         "success",
-        `Trade request recorded (${result.trade.reference}). ${result.execution_label}. No position has been opened.`,
+        result.message || `Your trade is live (${result.trade.provider_trade_id}). It runs for 24 hours and settles at the real price.`,
       );
-      setStatus((s) => (s ? { ...s, allowance: result.allowance ? { ...s.allowance!, ...result.allowance, next_trade_available: result.allowance.remaining > 0 ? "now" : result.allowance.reset_at } : s.allowance, totals: { ...s.totals, total: s.totals.total + 1, pending: s.totals.pending + 1 } } : s));
-      const t = await mambaApi.getTrades({ limit: 50 });
-      setTrades(t.trades);
-      setTradesTotal(t.total);
+      setStatus((s) => (s ? { ...s, allowance: result.allowance ? { ...s.allowance!, ...result.allowance, next_trade_available: result.allowance.remaining > 0 ? "now" : result.allowance.reset_at } : s.allowance } : s));
+      // Refresh the live flow + robot trades so the new trade shows at once,
+      // and open its live detail below.
+      await loadAll();
+      setSelectedTrade(result.trade);
     } catch (e) {
       if (e instanceof MambaApiError && e.code === "DAILY_LIMIT_REACHED") {
         notify("error", "Daily trade limit reached. Your next allowance becomes available after the daily reset.");
@@ -427,7 +426,6 @@ export default function MambaTab({ notify, onNavigate }: Props) {
   const remainingDays = daysLeft(subscription?.expires_at);
   const allowancePct = allowance ? Math.round((allowance.used / Math.max(1, allowance.limit)) * 100) : 0;
   const openTrades = (flow?.trades ?? []).filter((t) => t.status === "EXECUTING");
-  const runsGated = Boolean(flow?.has_subscription && !flow.runs_active);
 
   return (
     <div className="min-h-full p-4 sm:p-6 lg:p-8" style={{ background: DARK.bg, color: DARK.text }}>
@@ -479,11 +477,11 @@ export default function MambaTab({ notify, onNavigate }: Props) {
       <div className="mt-5 flex gap-3 rounded-xl border p-4" style={{ borderColor: "rgba(212,168,67,0.4)", background: "rgba(212,168,67,0.08)" }}>
         <AlertTriangle className="h-5 w-5 shrink-0" style={{ color: DARK.gold }} />
         <div className="text-sm leading-6">
-          <p className="font-bold" style={{ color: DARK.gold }}>{MAMBA_EXECUTION_PENDING_LABEL}</p>
+          <p className="font-bold" style={{ color: DARK.gold }}>Live — trades open right away on real market prices</p>
           <p style={{ color: DARK.dim }}>
-            Live trade execution is not connected yet. Trades you place are recorded as requests and stay pending —
-            no market position is opened, and no win, loss, price, or profit is calculated until a live execution
-            provider is connected and tested. Subscriptions, wallet payments, allowances, and history below are fully live.
+            Trades you place open live at the real market price and run for 24 hours. After 24 hours they settle at
+            the real price and any profit goes to your Mamba balance. The live result follows the real price — it can
+            go up or down. Subscriptions, wallet payments, allowances, and history below are fully live.
           </p>
         </div>
       </div>
@@ -646,24 +644,6 @@ export default function MambaTab({ notify, onNavigate }: Props) {
             </div>
           </div>
 
-          {/* Runs gating: active subscription but runs not approved yet */}
-          {runsGated && (
-            <div className="rounded-2xl border p-5" style={{ borderColor: "rgba(212,168,67,0.45)", background: "rgba(212,168,67,0.08)" }}>
-              <p className="flex items-center gap-2 text-base font-black" style={{ color: DARK.gold }}>
-                <Clock3 className="h-5 w-5" /> {flow?.note ?? "Your subscription is active. Your live dashboard goes live once the company approves the trade runs."}
-              </p>
-              {flow?.subscription && (
-                <div className="mt-4 space-y-2 text-sm">
-                  <div className="flex justify-between"><span style={{ color: DARK.dim }}>Package</span><span className="font-black">{flow.subscription.package_name}</span></div>
-                  <div className="flex justify-between"><span style={{ color: DARK.dim }}>Status</span>{statusPill(flow.subscription.status)}</div>
-                  <div className="flex justify-between"><span style={{ color: DARK.dim }}>Term</span><span className="font-bold">{flow.subscription.term ? MAMBA_V2_TERMS[flow.subscription.term as MambaTerm]?.label ?? flow.subscription.term : "—"}</span></div>
-                  <div className="flex justify-between"><span style={{ color: DARK.dim }}>Expires</span><span className="font-bold">{new Date(flow.subscription.expires_at).toLocaleDateString()}</span></div>
-                  <div className="flex justify-between"><span style={{ color: DARK.dim }}>Trades per day</span><span className="font-bold">{flow.subscription.trades_per_day}</span></div>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* No subscription yet */}
           {!flow?.has_subscription && (
             <div className="rounded-2xl border p-5 text-center" style={{ borderColor: DARK.border, background: DARK.panel }}>
@@ -678,8 +658,8 @@ export default function MambaTab({ notify, onNavigate }: Props) {
             </div>
           )}
 
-          {/* Market flow + open trades: only once runs are active */}
-          {flow?.has_subscription && flow.runs_active && (
+          {/* Market flow + open trades: once the user has a subscription */}
+          {flow?.has_subscription && (
             <>
               <div className="rounded-2xl border p-5" style={{ borderColor: DARK.border, background: DARK.panel }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -744,7 +724,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
                 <p className="mt-1 text-xs" style={{ color: DARK.dim }}>Tap a trade to follow its live value below.</p>
                 {openTrades.length === 0 ? (
                   <p className="mt-4 text-sm" style={{ color: DARK.dim }}>
-                    No open trades right now. Today&apos;s trades open once the robot places them.
+                    No open trades right now. Place a trade above and it opens live right away.
                   </p>
                 ) : (
                   <div className="mt-4 space-y-3">
@@ -803,7 +783,64 @@ export default function MambaTab({ notify, onNavigate }: Props) {
                   </div>
                 )}
                 {selectedTrade && (
-                  <div className="mt-4">
+                  <div className="mt-4 space-y-4">
+                    {/* Position detail — like the Positions page: side, size, entry, live P/L */}
+                    <div className="rounded-2xl border p-5" style={{ borderColor: DARK.border, background: DARK.panel2 }}>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-base font-black">{selectedTrade.asset_name} · {selectedTrade.asset_symbol}</h3>
+                          <p className="text-xs" style={{ color: DARK.dim }}>{selectedTrade.provider_trade_id} · opened {new Date(selectedTrade.opened_at).toLocaleString()}</p>
+                        </div>
+                        <span className="rounded-full px-2.5 py-1 text-xs font-black" style={{ background: selectedTrade.direction === "SELL" ? "rgba(246,70,93,0.15)" : "rgba(22,199,132,0.15)", color: selectedTrade.direction === "SELL" ? DARK.red : DARK.green }}>
+                          {selectedTrade.direction}
+                        </span>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Side</p>
+                          <p className="mt-0.5 font-black" style={{ color: selectedTrade.direction === "SELL" ? DARK.red : DARK.green }}>{selectedTrade.direction === "SELL" ? "SELL" : "BUY"}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Stake</p>
+                          <p className="mt-0.5 font-black tabular-nums">{formatMoney(selectedTrade.stake_amount)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Entry price</p>
+                          <p className="mt-0.5 font-black tabular-nums">{selectedTrade.opening_price.toLocaleString("en-US", { maximumFractionDigits: 5 })}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Live price</p>
+                          <p className="mt-0.5 font-black tabular-nums">{selectedTrade.live_price !== null ? selectedTrade.live_price.toLocaleString("en-US", { maximumFractionDigits: 5 }) : "—"}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Unrealized P/L</p>
+                          <p className="mt-0.5 font-black tabular-nums" style={{ color: selectedTrade.live_result === null ? DARK.dim : selectedTrade.live_result >= 0 ? DARK.green : DARK.red }}>
+                            {selectedTrade.live_result === null ? "—" : `${selectedTrade.live_result >= 0 ? "+" : ""}${formatMoney(selectedTrade.live_result)}`}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Status</p>
+                          <p className="mt-0.5 font-black" style={{ color: DARK.green }}>Open</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Time left</p>
+                          <p className="mt-0.5 font-black" style={{ color: DARK.gold }}>{formatTimeLeft(selectedTrade.time_left_seconds)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Score at open</p>
+                          <p className="mt-0.5 font-black" style={{ color: scoreColor(selectedTrade.score_at_open) }}>
+                            {selectedTrade.score_at_open !== null && selectedTrade.score_at_open !== undefined ? `${selectedTrade.score_at_open}${selectedTrade.score_label_at_open ? ` · ${selectedTrade.score_label_at_open}` : ""}` : "—"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Price source</p>
+                          <p className="mt-0.5 font-black">{selectedTrade.price_source}</p>
+                        </div>
+                      </div>
+                      <p className="mt-4 text-xs leading-5" style={{ color: DARK.dim }}>
+                        Settles after 24 hours at the real price — any profit goes to your Mamba balance.
+                      </p>
+                    </div>
                     <MambaLiveValueChart key={selectedTrade.id} trade={selectedTrade} />
                   </div>
                 )}
@@ -949,19 +986,9 @@ export default function MambaTab({ notify, onNavigate }: Props) {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Duration</label>
-                <div className="relative mt-2">
-                  <select
-                    value={duration}
-                    onChange={(e) => setDuration(Number(e.target.value))}
-                    className="w-full appearance-none rounded-lg border px-3 py-2.5 text-sm font-bold"
-                    style={{ background: DARK.panel2, borderColor: DARK.border, color: DARK.text }}
-                  >
-                    {[1, 5, 15, 30, 60, 240].map((m) => (
-                      <option key={m} value={m}>{m >= 60 ? `${m / 60} hour${m > 60 ? "s" : ""}` : `${m} minute${m > 1 ? "s" : ""}`}</option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: DARK.dim }} />
+                <label className="block text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Trade length</label>
+                <div className="mt-2 rounded-lg border px-3 py-2.5 text-sm font-bold" style={{ background: DARK.panel2, borderColor: DARK.border, color: DARK.text }}>
+                  24 hours — settles at the real price
                 </div>
               </div>
             </div>
@@ -972,7 +999,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
               className="mt-5 w-full rounded-xl py-4 text-base font-black tracking-wide transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
               style={{ background: "linear-gradient(135deg, #16C784, #0B8A5C)", color: "#04120B", boxShadow: "0 0 28px rgba(22,199,132,0.35)" }}
             >
-              {placing ? "Recording trade request…" : "PLACE MAMBA TRADE"}
+              {placing ? "Opening your trade…" : "PLACE MAMBA TRADE"}
             </button>
             {!hasActiveSub && (
               <p className="mt-2 text-center text-xs" style={{ color: DARK.dim }}>
@@ -985,8 +1012,9 @@ export default function MambaTab({ notify, onNavigate }: Props) {
               </p>
             )}
             <p className="mt-3 text-center text-[11px] leading-5" style={{ color: DARK.dim }}>
-              Trades are recorded as requests while live execution is being connected. No position is opened and no
-              result is calculated until then. Trade allowances are permitted executions, not guaranteed profits or returns.
+              Your trade opens live right away at the real market price and runs for 24 hours. After 24 hours it
+              settles at the real price and any profit goes to your Mamba balance. Trade allowances are permitted
+              executions, not guaranteed profits or returns.
             </p>
           </div>
 
@@ -998,7 +1026,7 @@ export default function MambaTab({ notify, onNavigate }: Props) {
                 <div className="flex justify-between"><span style={{ color: DARK.dim }}>Status</span><span className="font-bold">{hasActiveSub ? (tradingBlocked ? "Paused" : "Armed") : "Inactive"}</span></div>
                 <div className="flex justify-between"><span style={{ color: DARK.dim }}>Trades today</span><span className="font-bold">{allowance ? `${allowance.used} / ${allowance.limit}` : "—"}</span></div>
                 <div className="flex justify-between"><span style={{ color: DARK.dim }}>Next reset</span><span className="font-bold">{allowance ? new Date(allowance.reset_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " UTC" : "—"}</span></div>
-                <div className="flex justify-between"><span style={{ color: DARK.dim }}>Execution</span><span className="font-bold" style={{ color: DARK.gold }}>{MAMBA_EXECUTION_PENDING_LABEL}</span></div>
+                <div className="flex justify-between"><span style={{ color: DARK.dim }}>Execution</span><span className="font-bold" style={{ color: hasActiveSub ? DARK.green : DARK.gold }}>{hasActiveSub ? "Live — real market prices" : MAMBA_EXECUTION_PENDING_LABEL}</span></div>
               </div>
               <div className="mt-4">
                 <p className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: DARK.dim }}>Recent trade requests</p>
@@ -1025,8 +1053,8 @@ export default function MambaTab({ notify, onNavigate }: Props) {
               <p className="mt-3 text-sm leading-6" style={{ color: DARK.dim }}>
                 Activate an eligible Mamba strategy and let the robot watch the market for you. You do not need to
                 monitor every movement — your daily allowance, risk limits, and trade history are enforced and
-                recorded automatically. When live execution is connected, approved strategies run on your behalf
-                within the limits of your subscription.
+                recorded automatically. Every trade you place opens live at the real market price, runs for 24 hours,
+                and settles at the real price with any profit going to your Mamba balance.
               </p>
               <button
                 onClick={() => setView("marketplace")}
