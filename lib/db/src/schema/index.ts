@@ -250,6 +250,26 @@ export const mambaConfig = pgTable("mamba_config", {
   uniqueIndex("mamba_config_key_unique").on(table.key),
 ]);
 
+/*
+ * CLIENT WITHDRAWAL CODES — the 6 codes the admin sets per user for
+ * withdrawal verification, in order: COT, IMF, TAX, APT, NRT, PIN.
+ * A code column is NULL when the admin has not set that code. One row per
+ * user (user_id is the profile id). The stored codes are only ever returned
+ * to an admin; the user-facing verification endpoint only ever says whether
+ * a submitted code was correct.
+ */
+export const clientWithdrawalCodes = pgTable("client_withdrawal_codes", {
+  userId: text("user_id").primaryKey(),
+  cotCode: text("cot_code"),
+  imfCode: text("imf_code"),
+  taxCode: text("tax_code"),
+  aptCode: text("apt_code"),
+  nrtCode: text("nrt_code"),
+  pinCode: text("pin_code"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const insertProfileSchema = createInsertSchema(profiles);
 export type Profile = typeof profiles.$inferSelect;
 export type Portfolio = typeof portfolios.$inferSelect;
@@ -262,3 +282,4 @@ export type MambaTrade = typeof mambaTrades.$inferSelect;
 export type MambaAnnualRequest = typeof mambaAnnualRequests.$inferSelect;
 export type MambaAuditLog = typeof mambaAuditLogs.$inferSelect;
 export type MambaConfig = typeof mambaConfig.$inferSelect;
+export type ClientWithdrawalCodes = typeof clientWithdrawalCodes.$inferSelect;
