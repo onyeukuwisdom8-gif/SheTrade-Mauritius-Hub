@@ -1188,12 +1188,6 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
                     className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-border bg-surface text-ink placeholder-ink-soft/30 outline-none focus:border-gold-500/50 focus:ring-2 focus:ring-gold-500/10 transition-all resize-none"
                   />
                 </div>
-                <div className="mb-4 p-3 rounded-lg bg-bear/5 border border-bear/20">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-bear flex-shrink-0 mt-0.5" />
-                    <p className="text-xs text-bear">After submitting, you will enter 6 verification codes (COT, IMF, TAX, APT, NRT, PIN) one at a time. The amount is deducted only after the last code is accepted.</p>
-                  </div>
-                </div>
               </>
             )}
 
@@ -1262,7 +1256,7 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
                 else handleTransfer();
               }}
               disabled={submitting || !amount || parseFloat(amount) <= 0}
-              className="sticky bottom-0 z-10 w-full min-h-12 inline-flex items-center justify-center gap-2 bg-gradient-to-r from-gold-300 to-gold-500 text-navy-950 font-bold text-sm px-5 py-3 rounded-xl hover:shadow-lg hover:shadow-gold-500/25 transition-all disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-2 w-full min-h-12 inline-flex items-center justify-center gap-2 bg-gradient-to-r from-gold-300 to-gold-500 text-navy-950 font-bold text-sm px-5 py-3 rounded-xl hover:shadow-lg hover:shadow-gold-500/25 transition-all disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
               {modal === 'deposit' && (submitting ? 'Submitting...' : 'Submit Deposit Request')}
