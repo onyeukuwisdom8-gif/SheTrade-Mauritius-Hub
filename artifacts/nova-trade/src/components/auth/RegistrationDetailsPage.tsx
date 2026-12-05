@@ -62,7 +62,7 @@ export default function RegistrationDetailsPage() {
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-gold-300">SheTrade</p>
             <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Finish setting up your account</h1>
-            <p className="mt-2 text-sm text-ink-soft/60">Your email is verified. Add your details before your account enters administrator review.</p>
+            <p className="mt-2 text-sm text-ink-soft/60">Your email is verified. Add your details before your account enters company review.</p>
           </div>
           <button
             type="button"
