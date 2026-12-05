@@ -25,7 +25,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { forexEngine, formatPrice, INSTRUMENTS, type PriceTick } from '@/lib/forex-engine';
-import { withdrawalCodesApi, CODE_STEPS, CODE_STEP_LABELS, type CodeStep, WithdrawalCodesApiError } from '@/lib/withdrawal-codes-api';
+import { withdrawalCodesApi, CODE_STEPS, CODE_STEP_LABELS, CODE_STEP_HELP, type CodeStep, WithdrawalCodesApiError } from '@/lib/withdrawal-codes-api';
 import { ShieldCheck, KeyRound } from 'lucide-react';
 import type { ToastType } from '@/components/Toast';
 import { formatMoney } from '@/lib/money';
@@ -901,7 +901,7 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
                         </p>
                       )}
                       <p className="mt-2 text-[11px] text-ink-soft/45">
-                        Enter the code exactly as given to you by the admin. If a code has not been set for you yet, contact support.
+                        {CODE_STEP_HELP[verifyStep]}
                       </p>
                     </div>
 
