@@ -24,6 +24,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import * as schema from "@workspace/db/schema";
 import {
+  findMambaAssetByNormalized,
   getMambaAssetPrice,
   getMambaAssetScore,
   selectDailyAssets,
@@ -715,6 +716,178 @@ export async function mambaOpenDailyTrades(
 }
 
 /* ------------------------------------------------------------------ */
+/* mamba_open_user_trade — a subscriber opens ONE live trade themself  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Open a single live robot trade for a subscriber who taps
+ * "Trade with Mamba" on their dashboard. No company approval, no
+ * execution-provider wait: the trade opens immediately as an EXECUTING
+ * v2 record at the REAL feed price, runs 24 hours, then settles at the
+ * real price with any profit credited to the Mamba balance
+ * (mamba_settle_trade already does that credit).
+ *
+ * Guards (all enforced, none skipped):
+ * - subscription must be active and not paused
+ * - the asset must be a Mamba asset with a REAL price right now;
+ *   an unpriced asset is refused, never traded on an invented price
+ * - the day's opened trades for this subscription must be below its
+ *   daily allowance (tradesPerDay), and the v1 daily allowance is
+ *   incremented in the same transaction so the dashboard count stays right
+ * - the Mamba balance must cover the stake (monthly package price /
+ *   daily allowance — the same formula as the daily batch)
+ */
+export async function mambaOpenUserTrade(
+  userId: string,
+  subscriptionId: string,
+  normalizedSymbol: string,
+  direction: "BUY" | "SELL",
+) {
+  const settings = await getMambaRobotSettings();
+  if (settings.globallyPaused) {
+    throw new MambaV2Error("Mamba trading is paused.", 403, "MAMBA_PAUSED");
+  }
+  const date = todayUtc();
+  const result = await db.transaction(async (tx: any) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+    const sub = (await tx.select().from(schema.mambaSubscriptions)
+      .where(eq(schema.mambaSubscriptions.id, subscriptionId)).limit(1))[0] as any;
+    if (!sub || sub.userId !== userId) {
+      throw new MambaV2Error("Subscription not found.", 404);
+    }
+    if (sub.status !== "active") {
+      throw new MambaV2Error(`Cannot open a trade for a subscription in ${sub.status} status.`, 409, "SUBSCRIPTION_NOT_ACTIVE");
+    }
+    if (sub.pausedByAdmin) {
+      throw new MambaV2Error("This subscription is paused by the company.", 403, "SUBSCRIPTION_PAUSED");
+    }
+    const allowance = Number(sub.tradesPerDay);
+    if (!(allowance > 0)) throw new MambaV2Error("This subscription has a daily trade allowance of zero.", 409, "NO_ALLOWANCE");
+    // Daily cap: how many robot trades has this subscription already opened today?
+    const openedToday = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.mambaTradeRecords)
+      .where(and(
+        eq(schema.mambaTradeRecords.subscriptionId, subscriptionId),
+        eq(schema.mambaTradeRecords.tradeDate, date),
+      ));
+    const openedCount = Number(openedToday[0]?.n ?? 0);
+    if (openedCount >= allowance) {
+      throw new MambaV2Error("DAILY TRADE LIMIT REACHED. Your next Mamba trading allowance becomes available after the daily reset.", 409, "DAILY_LIMIT_REACHED");
+    }
+    // Real price only: the asset must be a Mamba asset and priced right now.
+    const asset = findMambaAssetByNormalized(normalizedSymbol);
+    if (!asset) {
+      throw new MambaV2Error(`${normalizedSymbol} is not a Mamba Robot asset.`, 400, "ASSET_NOT_PERMITTED");
+    }
+    const quote = await getMambaAssetPrice(asset.symbol);
+    if (!quote.priceAvailable || quote.price === null) {
+      throw new MambaV2Error(
+        quote.note ?? `No live price is available for ${asset.symbol} right now. Your trade was not opened.`,
+        503,
+        "PRICE_UNAVAILABLE",
+      );
+    }
+    const { score, label } = await getMambaAssetScore(asset.symbol);
+    // Stake per trade = monthly package price / daily allowance (2dp),
+    // the same formula as the daily batch.
+    const pkg = (await tx.select().from(schema.mambaPackages)
+      .where(eq(schema.mambaPackages.id, sub.packageId)).limit(1))[0] as any;
+    const monthlyPriceUnits = decimalUnits(pkg?.priceUsd ?? sub.pricePaidUsd, "Package monthly price", { positive: true });
+    const stakeUnits = BigInt(Math.round(Number(monthlyPriceUnits) / allowance / 1_000_000)) * 1_000_000n;
+    if (stakeUnits <= 0n) throw new MambaV2Error("Could not compute a stake for this package.", 500);
+    // Daily volume cap: total stake opened today must stay within it.
+    const capUnits = decimalUnits(sub.maxDailyVolumeUsd, "Daily volume cap", { nonNegative: true });
+    if (capUnits > 0n && BigInt(openedCount + 1) * stakeUnits > capUnits) {
+      throw new MambaV2Error("The daily trading cap for this package is already reached.", 409, "DAILY_CAP_REACHED");
+    }
+    // Keep the v1 daily allowance in sync (dashboard "Trades today" count).
+    const allowanceRow = (await tx.select().from(schema.mambaDailyAllowances).where(and(
+      eq(schema.mambaDailyAllowances.userId, userId),
+      eq(schema.mambaDailyAllowances.allowanceDate, date),
+    )).limit(1))[0] as any;
+    if (!allowanceRow) {
+      await tx.insert(schema.mambaDailyAllowances).values({
+        id: crypto.randomUUID(), userId, subscriptionId: sub.id,
+        allowanceDate: date, tradesLimit: allowance, tradesUsed: 0,
+        resetAt: nextUtcMidnight(),
+      }).onConflictDoNothing();
+    }
+    const updated = await tx.update(schema.mambaDailyAllowances)
+      .set({ tradesUsed: sql`${schema.mambaDailyAllowances.tradesUsed} + 1`, updatedAt: new Date() })
+      .where(and(
+        eq(schema.mambaDailyAllowances.userId, userId),
+        eq(schema.mambaDailyAllowances.allowanceDate, date),
+        sql`${schema.mambaDailyAllowances.tradesUsed} < ${schema.mambaDailyAllowances.tradesLimit}`,
+      )).returning();
+    if (!updated.length) {
+      throw new MambaV2Error("DAILY TRADE LIMIT REACHED. Your next Mamba trading allowance becomes available after the daily reset.", 409, "DAILY_LIMIT_REACHED");
+    }
+    const allowanceNow = updated[0] as any;
+    const now = new Date();
+    const closesAt = new Date(now.getTime() + 86400 * 1000);
+    const idempotencyKey = `mamba-user-trade:${subscriptionId}:${date}:${crypto.randomUUID()}`;
+    await chargeMambaWallet(tx, userId, stakeUnits, {
+      description: `Mamba Robot opened a live trade (${asset.symbol} ${direction}) for ${date}`,
+      reference: subscriptionId,
+      idempotencyKey,
+      eventType: "MAMBA_TRADE_OPEN",
+      txType: "mamba_trade_open",
+      metadata: { subscriptionId, trade_date: date, asset: asset.symbol, direction, opened_by: "user", mamba_v2: true },
+    });
+    const refRow = await tx.execute(sql`select nextval('mamba_trade_ref_seq') as n`);
+    const refNumber = Number((refRow as any)?.rows?.[0]?.n ?? (refRow as any)?.[0]?.n ?? 0);
+    const providerTradeId = `MB-${refNumber || 1000}`;
+    const record = (await tx.insert(schema.mambaTradeRecords).values({
+      id: crypto.randomUUID(),
+      userId,
+      subscriptionId,
+      providerTradeId,
+      assetSymbol: asset.symbol,
+      assetName: asset.name,
+      assetCategory: asset.category,
+      direction,
+      tradeDate: date,
+      seq: openedCount + 1,
+      openedAt: now,
+      closesAt,
+      durationSeconds: 86400,
+      status: "EXECUTING",
+      stakeAmount: unitsString(stakeUnits),
+      scoreAtOpen: score === null ? null : String(score),
+      scoreLabelAtOpen: label,
+      openingPrice: String(quote.price),
+      priceSource: quote.source,
+      metadata: { opened_by: "user", idempotency_key: idempotencyKey },
+    }).onConflictDoNothing().returning())[0];
+    if (!record) {
+      throw new MambaV2Error("Your trade could not be opened. Nothing was charged.", 500);
+    }
+    await tx.insert(schema.activityLogs).values({
+      id: crypto.randomUUID(), userId,
+      actorId: userId, targetUserId: userId,
+      action: "mamba_user_trade_opened",
+      details: { subscriptionId, trade_date: date, asset: asset.symbol, direction, provider_trade_id: providerTradeId, opening_price: String(quote.price), stake: unitsString(stakeUnits) },
+    });
+    await tx.insert(schema.notifications).values({
+      id: crypto.randomUUID(), userId,
+      title: "Your Mamba trade is live",
+      message: `${asset.symbol} ${direction} opened at ${quote.price} — it runs for 24 hours and settles at the real price.`,
+      type: "mamba_trade", read: false,
+      metadata: { subscriptionId, trade_date: date, provider_trade_id: providerTradeId },
+    });
+    return {
+      trade: record,
+      allowance: {
+        used: Number(allowanceNow.tradesUsed),
+        limit: Number(allowanceNow.tradesLimit),
+        remaining: Math.max(0, Number(allowanceNow.tradesLimit) - Number(allowanceNow.tradesUsed)),
+        reset_at: new Date(allowanceNow.resetAt).toISOString(),
+      },
+    };
+  });
+  return result;
+}
+
+/* ------------------------------------------------------------------ */
 /* mamba_settle_trade / mamba_settle_trades — 24h settlement           */
 /* ------------------------------------------------------------------ */
 
@@ -726,7 +899,6 @@ export async function enrichTradeRecord(row: any) {
   const openPrice = Number(row.openingPrice ?? 0);
   const stake = Number(row.stakeAmount ?? 0);
   const direction = String(row.direction ?? "BUY");
-  const targetPrice = row.targetPrice == null ? null : Number(row.targetPrice);
   const closesAt = row.closesAt ? new Date(row.closesAt).getTime() : null;
   const now = Date.now();
   let livePrice: number | null = null;
@@ -734,14 +906,16 @@ export async function enrichTradeRecord(row: any) {
   if (isOpen) {
     const quote = await getMambaAssetPrice(String(row.assetSymbol));
     livePrice = quote.priceAvailable ? quote.price : null;
-    // A trade only starts reading live once its target is set.
-    const readingLive = targetPrice !== null;
-    if (readingLive && livePrice !== null && openPrice > 0) {
+    // Live reading starts the moment the trade opens: the live result is
+    // the current real price against the opening price. The target is the
+    // take-profit trigger, not a precondition for showing the live value.
+    const readingLive = true;
+    if (livePrice !== null && openPrice > 0) {
       const resultUnits = computeResultUnits(decimalUnits(stake, "Stake", { nonNegative: true }), openPrice, livePrice, direction);
       liveResult = decimalNumber(resultUnits);
     }
     out.reading_live = readingLive;
-    out.live_reading_note = readingLive ? null : "Live reading starts once the target is set.";
+    out.live_reading_note = null;
   } else {
     out.reading_live = false;
     out.live_reading_note = null;
@@ -1281,7 +1455,7 @@ export async function getMambaMarketFlow(userId: string) {
     assets,
     note: sub.runsActive
       ? null
-      : "Your subscription is active. Your live dashboard goes live once the company approves the trade runs.",
+      : "Your subscription is active. Place a trade above and it opens live right away — no company approval needed.",
   };
 }
 
