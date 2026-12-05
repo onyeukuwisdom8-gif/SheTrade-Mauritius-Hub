@@ -2,7 +2,7 @@
  * CLIENT WITHDRAWAL CODES — 6-code withdrawal verification.
  *
  * The admin sets 6 codes per user (COT, IMF, TAX, APT, NRT, PIN) from the
- * admin panel. When a user submits a withdrawal, the withdrawal is created
+ * company panel. When a user submits a withdrawal, the withdrawal is created
  * PENDING and the user must enter the 6 codes one at a time, in order.
  * A step only passes when the submitted code EXACTLY matches the code the
  * admin set for that user; a wrong code returns "code error" and the user
@@ -130,9 +130,9 @@ async function requireCodesAdmin(req: Request, res: Response, identity?: CodesId
   const actor = identity ?? await codesAuth(req);
   if (actor.databaseUnavailable) { respondDbUnavailable(res); return null; }
   if (!actor.userId) { res.status(401).json({ error: "Authentication required." }); return null; }
-  if (!actor.isAdmin) { res.status(403).json({ error: "Administrator access required." }); return null; }
+  if (!actor.isAdmin) { res.status(403).json({ error: "Company access required." }); return null; }
   if (!hasServerAuthorizedAdminAccess(actor.isAdmin, actor.profileEmail, actor.claims)) {
-    res.status(403).json({ error: "A recent verified second factor is required for administrator access.", code: "ADMIN_MFA_REQUIRED" });
+    res.status(403).json({ error: "A recent verified second factor is required for company access.", code: "ADMIN_MFA_REQUIRED" });
     return null;
   }
   return actor;
@@ -144,7 +144,7 @@ async function requireCodesActiveUser(req: Request, res: Response): Promise<stri
   if (!identity.userId) { res.status(401).json({ error: "Authentication required." }); return null; }
   if (!identity.isAdmin && String(identity.profileStatus ?? "").toUpperCase() !== "ACTIVE") {
     res.status(403).json({
-      error: "Your account is under review. Financial access will be enabled after administrator approval.",
+      error: "Your account is under review. Financial access will be enabled after company approval.",
       code: "ACCOUNT_UNDER_REVIEW",
     });
     return null;
@@ -408,7 +408,7 @@ codes.post("/withdrawals/:id/verify-code", async (req, res) => {
       const codesRow = (await tx.select().from(schema.clientWithdrawalCodes).where(eq(schema.clientWithdrawalCodes.userId, userId)).limit(1))[0] as any;
       const stored = codesRow ? String(codesRow[STEP_COLUMN[step]] ?? "") : "";
       if (!stored) {
-        throw new CodesError("code not set by admin", 400);
+        throw new CodesError("code not set by company", 400);
       }
       if (submitted !== stored) {
         // Wrong code: persist the failed attempt (and the lock, if this was

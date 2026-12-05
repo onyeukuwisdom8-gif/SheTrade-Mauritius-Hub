@@ -296,7 +296,7 @@ async function settleClosePosition(tx: any, userId: string, positionId: string, 
   ]);
   await tx.insert(schema.notifications).values({
     id: crypto.randomUUID(), userId,
-    title: actorId === userId ? "Trade closed" : "Trade closed by administrator",
+    title: actorId === userId ? "Trade closed" : "Trade closed by company",
     message: context.description?.trim() || `Closed ${side} position for ${unitsString(size)} ${position.symbol ?? ""}.`,
     type: "trade", read: false,
     metadata: { positionId, side, symbol: position.symbol, pnl: unitsString(pnl), exitPrice: unitsString(effectiveExitPrice), actorId },
@@ -703,9 +703,9 @@ async function requireAdminMfa(req: Request, res: Response, identity?: Awaited<R
   const actor = identity ?? await auth(req);
   if (actor.databaseUnavailable) { respondDatabaseUnavailable(res); return null; }
   if (!actor.userId) { res.status(401).json({ error: "Authentication required." }); return null; }
-  if (!actor.isAdmin) { res.status(403).json({ error: "Administrator access required." }); return null; }
+  if (!actor.isAdmin) { res.status(403).json({ error: "Company access required." }); return null; }
   if (!hasServerAuthorizedAdminAccess(actor.isAdmin, actor.profileEmail, actor.claims)) {
-    res.status(403).json({ error: "A recent verified second factor is required for administrator access.", code: "ADMIN_MFA_REQUIRED" });
+    res.status(403).json({ error: "A recent verified second factor is required for company access.", code: "ADMIN_MFA_REQUIRED" });
     return null;
   }
   return actor;
@@ -723,7 +723,7 @@ async function requireActiveUser(req: Request, res: Response): Promise<string | 
   if (!identity.userId) { res.status(401).json({ error: "Authentication required." }); return null; }
   if (!identity.isAdmin && String(identity.profileStatus ?? "").toUpperCase() !== "ACTIVE") {
     res.status(403).json({
-      error: "Your account is under review. Financial access will be enabled after administrator approval.",
+      error: "Your account is under review. Financial access will be enabled after company approval.",
       code: "ACCOUNT_UNDER_REVIEW",
     });
     return null;
@@ -1062,7 +1062,7 @@ nova.get("/valuation", async (req, res) => {
  * client-codes verification router marks the request "completed" right
  * after this returns, inside the same transaction.
  *
- * Used by the admin RPC (admin_approve_withdrawal) and by the client-codes
+ * Used by the company RPC (admin_approve_withdrawal) and by the client-codes
  * verification router, so the money movement is identical in both paths.
  * Throws NovaRpcError on a missing request or insufficient funds. A
  * non-pending request returns { alreadyProcessed: true } instead of throwing.
@@ -2272,7 +2272,7 @@ nova.post("/rpc/:name", async (req, res) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${target}))`);
         const targetProfile = (await tx.select().from(schema.profiles).where(eq(schema.profiles.id, target)).limit(1))[0];
         if (!targetProfile) throw new NovaRpcError("Customer not found.", 404);
-        if (targetProfile.isAdmin) throw new NovaRpcError("Admin account status cannot be changed here.");
+        if (targetProfile.isAdmin) throw new NovaRpcError("Company account status cannot be changed here.");
         const previousStatus = String(targetProfile.status ?? "").toUpperCase();
         const accountLocked = status === "SUSPENDED" ? true : status === "ACTIVE" ? false : targetProfile.accountLocked;
         if (status === "ACTIVE") {
@@ -2344,7 +2344,7 @@ nova.post("/rpc/:name", async (req, res) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${target}))`);
         const targetProfile = (await tx.select().from(schema.profiles).where(eq(schema.profiles.id, target)).limit(1))[0];
         if (!targetProfile) throw new NovaRpcError("Customer not found.", 404);
-        if (!isWithdrawal && targetProfile.isAdmin) throw new NovaRpcError("Admin accounts cannot be suspended here.", 400);
+        if (!isWithdrawal && targetProfile.isAdmin) throw new NovaRpcError("Company accounts cannot be suspended here.", 400);
 
         let patch: Record<string, unknown>;
         const currentStatus = String(targetProfile.status ?? "").toUpperCase();
@@ -2409,7 +2409,7 @@ nova.post("/rpc/:name", async (req, res) => {
       res.json({ data: null }); return;
     }
     if (name === "admin_approve_withdrawal" || name === "admin_deny_withdrawal") { await db.update(schema.withdrawalRequests).set({ status: name.includes("approve") ? "approved" : "denied", adminNotes: args.p_reason }).where(eq(schema.withdrawalRequests.id, String(args.p_id))); res.json({ data: null }); return; }
-    if (name.startsWith("admin_")) { res.status(400).json({ error: `Unsupported admin operation: ${name}` }); return; }
+    if (name.startsWith("admin_")) { res.status(400).json({ error: `Unsupported company operation: ${name}` }); return; }
     res.status(404).json({ error: `Unknown RPC function: ${name}` });
    } catch (error) {
     if (isDatabaseFailure(error)) { respondDatabaseUnavailable(res); return; }

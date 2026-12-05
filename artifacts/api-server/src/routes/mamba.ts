@@ -116,9 +116,9 @@ async function requireMambaAdmin(req: Request, res: Response, identity?: MambaId
   const actor = identity ?? await mambaAuth(req);
   if (actor.databaseUnavailable) { respondDbUnavailable(res); return null; }
   if (!actor.userId) { res.status(401).json({ error: "Authentication required." }); return null; }
-  if (!actor.isAdmin) { res.status(403).json({ error: "Administrator access required." }); return null; }
+  if (!actor.isAdmin) { res.status(403).json({ error: "Company access required." }); return null; }
   if (!hasServerAuthorizedAdminAccess(actor.isAdmin, actor.profileEmail, actor.claims)) {
-    res.status(403).json({ error: "A recent verified second factor is required for administrator access.", code: "ADMIN_MFA_REQUIRED" });
+    res.status(403).json({ error: "A recent verified second factor is required for company access.", code: "ADMIN_MFA_REQUIRED" });
     return null;
   }
   return actor;
@@ -137,7 +137,7 @@ async function requireMambaActiveUser(req: Request, res: Response): Promise<stri
   if (!identity.userId) { res.status(401).json({ error: "Authentication required." }); return null; }
   if (!identity.isAdmin && String(identity.profileStatus ?? "").toUpperCase() !== "ACTIVE") {
     res.status(403).json({
-      error: "Your account is under review. Financial access will be enabled after administrator approval.",
+      error: "Your account is under review. Financial access will be enabled after company approval.",
       code: "ACCOUNT_UNDER_REVIEW",
     });
     return null;
@@ -779,7 +779,7 @@ mamba.post("/annual-request", async (req, res) => {
     res.status(201).json({
       request: out(row as any),
       annual_price_usd: annualPriceUsd,
-      note: "Annual subscriptions require administrator approval. You will be notified when your request is reviewed.",
+      note: "Annual subscriptions require company approval. You will be notified when your request is reviewed.",
     });
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
@@ -1026,7 +1026,7 @@ mamba.post("/deposits", async (req, res) => {
       reference: paymentReference, isMamba: true,
       metadata: { mamba_deposit: true, label: "Mamba deposit" },
     }).returning())[0] as any;
-    res.status(201).json({ deposit_request: out(row), note: "Your Mamba deposit request is pending. Nothing is credited until a Super Admin approves it." });
+    res.status(201).json({ deposit_request: out(row), note: "Your Mamba deposit request is pending. Nothing is credited until the Company approves it." });
   } catch (error) { mambaErrorHandler(error, req, res); }
 });
 
@@ -1741,7 +1741,7 @@ mamba.post("/admin/subscriptions/:userId/open-today", async (req, res) => {
     if (!admin) return;
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
     if (reason.length < 3) {
-      res.status(400).json({ error: "A reason of at least 3 characters is required for this admin action.", code: "REASON_REQUIRED" });
+      res.status(400).json({ error: "A reason of at least 3 characters is required for this company action.", code: "REASON_REQUIRED" });
       return;
     }
     const targetUserId = req.params.userId;
@@ -1886,7 +1886,7 @@ mamba.post("/admin/settle", async (req, res) => {
     if (!admin) return;
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
     if (reason.length < 3) {
-      res.status(400).json({ error: "A reason of at least 3 characters is required for this admin action.", code: "REASON_REQUIRED" });
+      res.status(400).json({ error: "A reason of at least 3 characters is required for this company action.", code: "REASON_REQUIRED" });
       return;
     }
     const result = await mambaSettleTrades({ limit: Number(req.body?.limit ?? 200) });
