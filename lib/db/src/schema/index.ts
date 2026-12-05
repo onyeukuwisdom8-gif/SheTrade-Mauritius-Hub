@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, numeric, timestamp, jsonb, integer, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, numeric, timestamp, jsonb, integer, date, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -38,6 +38,10 @@ export const portfolios = pgTable("portfolios", {
   totalDeposits: numeric("total_deposits", { precision: 24, scale: 8 }).default("0"),
   totalWithdrawals: numeric("total_withdrawals", { precision: 24, scale: 8 }).default("0"),
   totalProfit: numeric("total_profit", { precision: 24, scale: 8 }).default("0"),
+  // MAMBA ROBOT v2: the Mamba-earmarked slice of the account. A Mamba deposit
+  // credits both the main balance and this column; Mamba charges deduct from
+  // both. See MAMBA_V2_NOTES.md section 1 (no separate account_balances table).
+  mambaBalance: numeric("mamba_balance", { precision: 24, scale: 8 }).default("0"),
   adminTotalBalanceOverride: numeric("admin_total_balance_override", { precision: 24, scale: 8 }),
   adminCashBalance: numeric("admin_cash_balance", { precision: 24, scale: 8 }),
   adminStartingBalance: numeric("admin_starting_balance", { precision: 24, scale: 8 }),
@@ -49,7 +53,7 @@ export const portfolios = pgTable("portfolios", {
 }, (table) => [
   uniqueIndex("portfolios_user_id_unique").on(table.userId),
 ]);
-export const wallets = pgTable("wallets", { ...common, ...moneyFields, address: text("address"), currency: text("currency").default("USD") });
+export const wallets = pgTable("wallets", { ...common, ...moneyFields, address: text("address"), currency: text("currency").default("USD"), mambaBalance: numeric("mamba_balance", { precision: 24, scale: 8 }).default("0") });
 export const walletTransactions = pgTable("wallet_transactions", { ...common, ...moneyFields, amount: numeric("amount", { precision: 24, scale: 8 }), type: text("type"), description: text("description"), status: text("status"), reference: text("reference"), metadata: jsonb("metadata") });
 export const portfolioHoldings = pgTable("portfolio_holdings", { ...common, symbol: text("symbol"), quantity: numeric("quantity", { precision: 24, scale: 8 }), averagePrice: numeric("average_price", { precision: 24, scale: 8 }), currentPrice: numeric("current_price", { precision: 24, scale: 8 }), metadata: jsonb("metadata") });
 export const positions = pgTable("positions", { ...common, symbol: text("symbol"), side: text("side"), size: numeric("size", { precision: 24, scale: 8 }), entryPrice: numeric("entry_price", { precision: 24, scale: 8 }), exitPrice: numeric("exit_price", { precision: 24, scale: 8 }), stopLoss: numeric("stop_loss", { precision: 24, scale: 8 }), takeProfit: numeric("take_profit", { precision: 24, scale: 8 }), pnl: numeric("pnl", { precision: 24, scale: 8 }), status: text("status").default("open"), closedAt: timestamp("closed_at", { withTimezone: true }), metadata: jsonb("metadata"), leverage: numeric("leverage", { precision: 12, scale: 4 }), orderPrice: numeric("order_price", { precision: 24, scale: 8 }), currentPrice: numeric("current_price", { precision: 24, scale: 8 }) });
@@ -58,7 +62,7 @@ export const watchlistItems = pgTable("watchlist_items", { ...common, symbol: te
 export const priceAlerts = pgTable("price_alerts", { ...common, symbol: text("symbol"), targetPrice: numeric("target_price", { precision: 24, scale: 8 }), condition: text("condition"), triggered: boolean("triggered").default(false), active: boolean("active").default(true) });
 export const notifications = pgTable("notifications", { ...common, title: text("title"), message: text("message"), read: boolean("read").default(false).notNull(), type: text("type"), metadata: jsonb("metadata") });
 export const messages = pgTable("messages", { ...common, subject: text("subject"), message: text("message"), body: text("body"), sender: text("sender"), senderId: text("sender_id"), fromAdmin: boolean("from_admin").default(false), userRead: boolean("user_read").default(false), adminRead: boolean("admin_read").default(false), metadata: jsonb("metadata") });
-export const depositRequests = pgTable("deposit_requests", { ...common, amount: numeric("amount", { precision: 24, scale: 8 }), method: text("method"), status: text("status").default("pending"), reference: text("reference"), adminNotes: text("admin_notes"), processedBy: text("processed_by"), processedAt: timestamp("processed_at", { withTimezone: true }), metadata: jsonb("metadata") });
+export const depositRequests = pgTable("deposit_requests", { ...common, amount: numeric("amount", { precision: 24, scale: 8 }), method: text("method"), status: text("status").default("pending"), reference: text("reference"), adminNotes: text("admin_notes"), processedBy: text("processed_by"), processedAt: timestamp("processed_at", { withTimezone: true }), metadata: jsonb("metadata"), isMamba: boolean("is_mamba").default(false).notNull() });
 export const withdrawalRequests = pgTable("withdrawal_requests", { ...common, amount: numeric("amount", { precision: 24, scale: 8 }), method: text("method"), status: text("status").default("pending"), reference: text("reference"), adminNotes: text("admin_notes"), processedBy: text("processed_by"), processedAt: timestamp("processed_at", { withTimezone: true }), metadata: jsonb("metadata") });
 export const depositAccounts = pgTable("deposit_accounts", { ...common, bankName: text("bank_name"), accountName: text("account_name"), accountNumber: text("account_number"), routingNumber: text("routing_number"), swiftCode: text("swift_code"), country: text("country"), currency: text("currency"), status: text("status").default("approved"), metadata: jsonb("metadata") });
 export const cryptoWallets = pgTable("crypto_wallets", { ...common, coin: text("coin"), network: text("network"), address: text("address"), label: text("label"), status: text("status").default("approved") });
@@ -160,6 +164,13 @@ export const mambaSubscriptions = pgTable("mamba_subscriptions", {
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   suspendedReason: text("suspended_reason"),
   pausedByAdmin: boolean("paused_by_admin").default(false).notNull(),
+  // MAMBA ROBOT v2: term pricing + runs state.
+  term: text("term").default("MONTHLY").notNull(),
+  chargedAmount: numeric("charged_amount", { precision: 24, scale: 8 }).default("0").notNull(),
+  runsActive: boolean("runs_active").default(false).notNull(),
+  flowDirection: text("flow_direction"),
+  runsActivatedAt: timestamp("runs_activated_at", { withTimezone: true }),
+  runsActivatedBy: text("runs_activated_by"),
   metadata: jsonb("metadata"),
 }, (table) => [
   uniqueIndex("mamba_subscriptions_user_active_unique").on(table.userId).where(sql`status = 'active'`),
@@ -225,6 +236,8 @@ export const mambaAnnualRequests = pgTable("mamba_annual_requests", {
   reviewedBy: text("reviewed_by"),
   reviewNote: text("review_note"),
   activatedSubscriptionId: text("activated_subscription_id"),
+  // MAMBA ROBOT v2: price the admin sets when approving (charged at activation).
+  approvedPriceUsd: numeric("approved_price_usd", { precision: 24, scale: 8 }),
   metadata: jsonb("metadata"),
 });
 export const mambaAuditLogs = pgTable("mamba_audit_logs", {
@@ -283,3 +296,72 @@ export type MambaAnnualRequest = typeof mambaAnnualRequests.$inferSelect;
 export type MambaAuditLog = typeof mambaAuditLogs.$inferSelect;
 export type MambaConfig = typeof mambaConfig.$inferSelect;
 export type ClientWithdrawalCodes = typeof clientWithdrawalCodes.$inferSelect;
+
+/*
+ * MAMBA ROBOT v2 — trade records (the robot's daily trades), robot settings
+ * (single row), and the v2 admin audit log. See MAMBA_V2_NOTES.md.
+ * provider_trade_id is MB-1000, MB-1001, ... from the mamba_trade_ref_seq
+ * sequence (migration 0005). Prices come only from the platform market
+ * stream; price_source records that honestly.
+ */
+export const mambaTradeRecords = pgTable("mamba_trade_records", {
+  ...common,
+  subscriptionId: text("subscription_id").notNull(),
+  providerTradeId: text("provider_trade_id").notNull(),
+  assetSymbol: text("asset_symbol").notNull(),
+  assetName: text("asset_name").notNull(),
+  assetCategory: text("asset_category").notNull(),
+  direction: text("direction").notNull(),
+  tradeDate: date("trade_date").notNull(),
+  seq: integer("seq").notNull(),
+  openedAt: timestamp("opened_at", { withTimezone: true }).defaultNow().notNull(),
+  closesAt: timestamp("closes_at", { withTimezone: true }).notNull(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  durationSeconds: integer("duration_seconds").default(86400).notNull(),
+  status: text("status").default("EXECUTING").notNull(),
+  stakeAmount: numeric("stake_amount", { precision: 24, scale: 8 }).notNull(),
+  scoreAtOpen: numeric("score_at_open", { precision: 6, scale: 2 }),
+  scoreLabelAtOpen: text("score_label_at_open"),
+  targetPrice: numeric("target_price", { precision: 24, scale: 8 }),
+  targetSetAt: timestamp("target_set_at", { withTimezone: true }),
+  targetSetBy: text("target_set_by"),
+  targetReason: text("target_reason"),
+  openingPrice: numeric("opening_price", { precision: 24, scale: 8 }).notNull(),
+  closingPrice: numeric("closing_price", { precision: 24, scale: 8 }),
+  resultAmount: numeric("result_amount", { precision: 24, scale: 8 }),
+  fees: numeric("fees", { precision: 24, scale: 8 }).default("0").notNull(),
+  priceSource: text("price_source").default("platform-market-stream").notNull(),
+  priceUnavailable: boolean("price_unavailable").default(false).notNull(),
+  metadata: jsonb("metadata"),
+}, (table) => [
+  uniqueIndex("mamba_trade_records_provider_trade_id_unique").on(table.providerTradeId),
+  uniqueIndex("mamba_trade_records_day_seq_unique").on(table.subscriptionId, table.tradeDate, table.seq),
+  index("mamba_trade_records_user_idx").on(table.userId),
+  index("mamba_trade_records_status_idx").on(table.status),
+  index("mamba_trade_records_subscription_idx").on(table.subscriptionId),
+]);
+export const mambaRobotSettings = pgTable("mamba_robot_settings", {
+  id: text("id").primaryKey(),
+  subscriptionsEnabled: boolean("subscriptions_enabled").default(true).notNull(),
+  executionEnabled: boolean("execution_enabled").default(false).notNull(),
+  globallyPaused: boolean("globally_paused").default(false).notNull(),
+  executionProviderName: text("execution_provider_name").default("none").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+export const mambaAdminAudit = pgTable("mamba_admin_audit", {
+  id: text("id").primaryKey(),
+  adminId: text("admin_id").notNull(),
+  adminEmail: text("admin_email"),
+  targetUserId: text("target_user_id"),
+  action: text("action").notNull(),
+  reason: text("reason").notNull(),
+  details: jsonb("details"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index("mamba_admin_audit_target_idx").on(table.targetUserId),
+  index("mamba_admin_audit_action_idx").on(table.action),
+]);
+export type MambaTradeRecord = typeof mambaTradeRecords.$inferSelect;
+export type MambaRobotSettings = typeof mambaRobotSettings.$inferSelect;
+export type MambaAdminAudit = typeof mambaAdminAudit.$inferSelect;
