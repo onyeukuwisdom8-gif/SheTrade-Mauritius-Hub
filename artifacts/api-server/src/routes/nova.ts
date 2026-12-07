@@ -223,7 +223,21 @@ async function settleClosePosition(tx: any, userId: string, positionId: string, 
   const positionSymbol = normalizeMarketSymbol(String(position.symbol ?? ""));
   const marketControlResolution = await getEffectiveMarketControl(positionSymbol, userId, tx);
   const metadata = position.metadata && typeof position.metadata === "object" ? position.metadata as Record<string, unknown> : {};
-  const reservedMargin = decimalUnits(metadata.reservedMargin ?? metadata.margin ?? unitsString(decimalProduct(entryPrice, size)), "Reserved margin", { nonNegative: true });
+  // The reserve is by definition entryPrice x size. Legacy positions can
+  // carry non-numeric margin metadata (same tolerance as live-valuation.ts),
+  // so never let a corrupt stored value block a close: use the stored value
+  // only when it parses as a positive decimal, otherwise recompute it.
+  const storedReserved = metadata.reservedMargin ?? metadata.margin;
+  const computedReserved = decimalProduct(entryPrice, size);
+  let reservedMargin = computedReserved;
+  if (storedReserved != null) {
+    try {
+      const parsedReserved = decimalUnits(storedReserved, "Reserved margin", { nonNegative: true });
+      if (parsedReserved > 0n) reservedMargin = parsedReserved;
+    } catch {
+      reservedMargin = computedReserved;
+    }
+  }
   const control = marketControlResolution.control;
   const activeControl = marketControlResolution.key != null || control.direction !== "neutral";
   const quote = getCurrentMarketQuote(positionSymbol, userId);
