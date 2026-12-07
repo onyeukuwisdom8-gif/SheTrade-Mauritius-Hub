@@ -730,6 +730,23 @@ async function requireActiveUser(req: Request, res: Response): Promise<string | 
   }
   return identity.userId;
 }
+/**
+ * The ISO 4217 currency for an ISO alpha-2 country code (NG -> NGN, US -> USD),
+ * or null when the country is missing or has no single ISO currency.
+ * A customer's account currency always follows the country they chose at
+ * registration; balances are stored as plain numbers in that currency and
+ * are never converted — there is no FX conversion anywhere in the system.
+ */
+function currencyForCountry(countryCode: string | null | undefined): string | null {
+  const code = String(countryCode ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return null;
+  try {
+    const currency = getCountryData(code as any)?.currency?.[0]?.toUpperCase() ?? "";
+    return /^[A-Z]{3}$/.test(currency) ? currency : null;
+  } catch {
+    return null;
+  }
+}
 async function jit(userId: string, details?: { email?: string; firstName?: string; lastName?: string; currency?: string }) {
   const normalizedUserId = userId.trim();
   return db.transaction(async (tx) => {
@@ -780,18 +797,26 @@ async function jit(userId: string, details?: { email?: string; firstName?: strin
     }
     if (profile[0] && (isPrimaryAdmin || String(profile[0].status).toUpperCase() === "ACTIVE")) {
       const profileId = profile[0].id;
-      const currency = details?.currency?.toUpperCase() || "USD";
-      const existingPortfolio = (await tx.select({ id: schema.portfolios.id }).from(schema.portfolios)
+      // The account currency follows the country the customer chose. Accounts
+      // created before this fix were defaulted to USD; correct that default
+      // (and only that default) so existing customers see their own currency.
+      const countryCurrency = currencyForCountry(profile[0].country);
+      const currency = countryCurrency ?? (details?.currency?.toUpperCase() || "USD");
+      const existingPortfolio = (await tx.select({ id: schema.portfolios.id, currency: schema.portfolios.currency }).from(schema.portfolios)
         .where(eq(schema.portfolios.userId, profileId))
         .orderBy(asc(schema.portfolios.createdAt), asc(schema.portfolios.id)).limit(1))[0];
       if (!existingPortfolio) {
         await tx.insert(schema.portfolios).values({ id: crypto.randomUUID(), userId: profileId, currency });
+      } else if (countryCurrency && ["USD", ""].includes(String(existingPortfolio.currency ?? "").toUpperCase())) {
+        await tx.update(schema.portfolios).set({ currency: countryCurrency }).where(eq(schema.portfolios.id, existingPortfolio.id));
       }
-      const existingWallet = (await tx.select({ id: schema.wallets.id }).from(schema.wallets)
+      const existingWallet = (await tx.select({ id: schema.wallets.id, currency: schema.wallets.currency }).from(schema.wallets)
         .where(eq(schema.wallets.userId, profileId))
         .orderBy(asc(schema.wallets.createdAt), asc(schema.wallets.id)).limit(1))[0];
       if (!existingWallet) {
         await tx.insert(schema.wallets).values({ id: crypto.randomUUID(), userId: profileId, currency });
+      } else if (countryCurrency && ["USD", ""].includes(String(existingWallet.currency ?? "").toUpperCase())) {
+        await tx.update(schema.wallets).set({ currency: countryCurrency }).where(eq(schema.wallets.id, existingWallet.id));
       }
     }
     return profile[0];
@@ -965,21 +990,25 @@ nova.post("/profile/preferences", async (req, res) => {
         ...(phone !== undefined ? { phone } : {}),
         ...(referralCode !== undefined ? { referralCode } : {}),
       }).where(eq(schema.profiles.id, profileId));
-      if (String(profile.status).toUpperCase() === "ACTIVE" || profile.isAdmin) {
-        const portfolios = await tx.select({ id: schema.portfolios.id }).from(schema.portfolios)
-          .where(eq(schema.portfolios.userId, profileId)).orderBy(asc(schema.portfolios.createdAt));
-        if (portfolios.length) {
-          await tx.update(schema.portfolios).set({ currency }).where(eq(schema.portfolios.userId, profileId));
-        } else {
-          await tx.insert(schema.portfolios).values({ id: crypto.randomUUID(), userId: profileId, currency });
-        }
-        const wallets = await tx.select({ id: schema.wallets.id }).from(schema.wallets)
-          .where(eq(schema.wallets.userId, profileId)).orderBy(asc(schema.wallets.createdAt));
-        if (wallets.length) {
-          await tx.update(schema.wallets).set({ currency }).where(eq(schema.wallets.userId, profileId));
-        } else {
-          await tx.insert(schema.wallets).values({ id: crypto.randomUUID(), userId: profileId, currency });
-        }
+      // The currency always follows the country the customer chose, whatever
+      // their account status. An account under review has no portfolio/wallet
+      // rows yet, so the update touches nothing until approval creates them
+      // (with the country currency). Existing rows are re-derived on every
+      // save, so an account stuck on USD is fixed the next time the customer
+      // saves their country in Account Settings.
+      const portfolios = await tx.select({ id: schema.portfolios.id }).from(schema.portfolios)
+        .where(eq(schema.portfolios.userId, profileId)).orderBy(asc(schema.portfolios.createdAt));
+      if (portfolios.length) {
+        await tx.update(schema.portfolios).set({ currency }).where(eq(schema.portfolios.userId, profileId));
+      } else if (String(profile.status).toUpperCase() === "ACTIVE" || profile.isAdmin) {
+        await tx.insert(schema.portfolios).values({ id: crypto.randomUUID(), userId: profileId, currency });
+      }
+      const wallets = await tx.select({ id: schema.wallets.id }).from(schema.wallets)
+        .where(eq(schema.wallets.userId, profileId)).orderBy(asc(schema.wallets.createdAt));
+      if (wallets.length) {
+        await tx.update(schema.wallets).set({ currency }).where(eq(schema.wallets.userId, profileId));
+      } else if (String(profile.status).toUpperCase() === "ACTIVE" || profile.isAdmin) {
+        await tx.insert(schema.wallets).values({ id: crypto.randomUUID(), userId: profileId, currency });
       }
     });
     res.json({ country, currency, countryName: countryData.name });
@@ -2286,8 +2315,12 @@ nova.post("/rpc/:name", async (req, res) => {
         }
         let provisioned = false;
         if (status === "ACTIVE") {
-          const currency = (await tx.select({ currency: schema.portfolios.currency }).from(schema.portfolios)
-            .where(eq(schema.portfolios.userId, target)).orderBy(asc(schema.portfolios.createdAt), asc(schema.portfolios.id)).limit(1))[0]?.currency
+          // The account currency follows the country the customer chose at
+          // registration, so a newly authorized account is provisioned in
+          // their own currency instead of defaulting to USD.
+          const currency = currencyForCountry(targetProfile.country)
+            ?? (await tx.select({ currency: schema.portfolios.currency }).from(schema.portfolios)
+              .where(eq(schema.portfolios.userId, target)).orderBy(asc(schema.portfolios.createdAt), asc(schema.portfolios.id)).limit(1))[0]?.currency
             ?? (await tx.select({ currency: schema.wallets.currency }).from(schema.wallets)
               .where(eq(schema.wallets.userId, target)).orderBy(asc(schema.wallets.createdAt), asc(schema.wallets.id)).limit(1))[0]?.currency
             ?? "USD";
