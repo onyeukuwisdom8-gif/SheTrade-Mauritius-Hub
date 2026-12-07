@@ -152,7 +152,11 @@ export default function LiveChartTab() {
     setPortfolio({ cash_balance: newCash });
     setStopLoss('');
     setTakeProfit('');
-    setOrderMsg({ type: 'success', text: `${orderSide === 'long' ? 'Bought' : 'Sold'} ${size.toLocaleString()} ${realSymbol} @ ${formatPrice(realSymbol, entryPrice)}` });
+    // Show the server-confirmed entry price (the stream quote the trade
+    // actually executed at), not the display quote that was on screen.
+    const confirmedEntry = Number((data as { entry_price?: unknown } | null)?.entry_price);
+    const shownEntry = Number.isFinite(confirmedEntry) && confirmedEntry > 0 ? confirmedEntry : entryPrice;
+    setOrderMsg({ type: 'success', text: `${orderSide === 'long' ? 'Bought' : 'Sold'} ${size.toLocaleString()} ${realSymbol} @ ${formatPrice(realSymbol, shownEntry)}` });
     orderSubmitLock.current = false;
     setOrderSubmitting(false);
 

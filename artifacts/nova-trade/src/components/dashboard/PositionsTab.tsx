@@ -128,9 +128,14 @@ export default function PositionsTab() {
   const closePosition = async (position: Position) => {
     if (!user || position.status !== 'open') return;
     const valued = liveValuation?.positions.find((item) => item.id === position.id);
-    if (!valued) return;
     setClosingId(position.id);
-    const exitPrice = position.side === 'long' ? valued.bid : valued.ask;
+    // The server settles the close at its own authoritative stream quote;
+    // the exit price sent here is only a reference. Fall back to the entry
+    // price when the live valuation has not loaded yet instead of silently
+    // doing nothing.
+    const exitPrice = valued
+      ? (position.side === 'long' ? valued.bid : valued.ask)
+      : position.entry_price;
     const { data, error } = await supabase.rpc('close_position', {
       p_position_id: position.id,
       p_exit_price: exitPrice,
