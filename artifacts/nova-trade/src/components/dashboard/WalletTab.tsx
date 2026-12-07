@@ -25,7 +25,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { forexEngine, formatPrice, INSTRUMENTS, type PriceTick } from '@/lib/forex-engine';
-import { withdrawalCodesApi, CODE_STEPS, CODE_STEP_LABELS, CODE_STEP_HELP, type CodeStep, WithdrawalCodesApiError } from '@/lib/withdrawal-codes-api';
+import { withdrawalCodesApi, CODE_STEP_LABELS, CODE_STEP_HELP, type CodeStep, WithdrawalCodesApiError } from '@/lib/withdrawal-codes-api';
 import { ShieldCheck, KeyRound } from 'lucide-react';
 import type { ToastType } from '@/components/Toast';
 import { formatMoney } from '@/lib/money';
@@ -847,32 +847,6 @@ export default function WalletTab({ notify, onBalanceChange }: Props) {
                       <div>
                         <p className="text-sm font-bold text-ink">Withdrawal of {money(verifyAmount)}</p>
                         <p className="text-xs text-ink-soft/60">Enter the verification codes to complete this withdrawal.</p>
-                      </div>
-                    </div>
-
-                    {/* Progress: Step X of 6 */}
-                    <div className="mb-4">
-                      <div className="flex items-center justify-between text-xs font-semibold text-ink-soft/60">
-                        <span>Step {CODE_STEPS.indexOf(verifyStep) + 1} of 6</span>
-                        <span>{CODE_STEP_LABELS[verifyStep]}</span>
-                      </div>
-                      <div className="mt-2 flex gap-1">
-                        {CODE_STEPS.map((s, i) => (
-                          <div
-                            key={s}
-                            className={`h-1.5 flex-1 rounded-full ${i < CODE_STEPS.indexOf(verifyStep) ? 'bg-gold-500' : i === CODE_STEPS.indexOf(verifyStep) ? 'bg-gold-300' : 'bg-border'}`}
-                          />
-                        ))}
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {CODE_STEPS.map((s) => (
-                          <span
-                            key={s}
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${s === verifyStep ? 'bg-gold-500/15 text-gold-300' : 'text-ink-soft/40'}`}
-                          >
-                            {CODE_STEP_LABELS[s]}
-                          </span>
-                        ))}
                       </div>
                     </div>
 
