@@ -456,6 +456,12 @@ class ForexEngine {
   subscribeAll(listener: (tick: PriceTick) => void): () => void {
     this.globalListeners.add(listener);
     this.start();
+    // Immediately replay the last known quote for every instrument so a new
+    // subscriber (e.g. the Place Order panel) never sits on
+    // "Waiting for quotes..." while the first stream tick is in flight.
+    // These are the engine's seeded/last quotes; order execution still uses
+    // the server-authoritative quote, never these display values.
+    this.prices.forEach((tick) => listener(tick));
     return () => this.globalListeners.delete(listener);
   }
 
@@ -630,8 +636,17 @@ class ForexEngine {
       })
       .then((body) => {
         if (generation !== this.socketGeneration || !body?.ticket) throw new Error('Market stream ticket was empty');
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socket = new WebSocket(`${protocol}//${window.location.host}${body.path || '/api/market-stream'}?ticket=${encodeURIComponent(body.ticket)}`);
+        // The Cloudflare Pages Functions proxy (/api/*) only forwards plain
+        // HTTP: it cannot complete a WebSocket upgrade, so a stream opened
+        // through the Pages host never connects and the Place Order panel
+        // sits on "Waiting for quotes..." forever. Open the stream directly
+        // against the Railway backend instead. The ticket is issued and
+        // validated by that same backend, so this changes only the
+        // transport, not the auth. Override with VITE_MARKET_STREAM_ORIGIN
+        // (e.g. ws://localhost:PORT) for local development.
+        const configuredOrigin = (import.meta.env.VITE_MARKET_STREAM_ORIGIN as string | undefined)?.trim();
+        const streamBase = (configuredOrigin && configuredOrigin !== '' ? configuredOrigin : 'wss://shetrade-mauritius-hub-production.up.railway.app').replace(/\/$/, '');
+        const socket = new WebSocket(`${streamBase}${body.path || '/api/market-stream'}?ticket=${encodeURIComponent(body.ticket)}`);
         this.socket = socket;
         socket.onopen = () => {
           if (generation !== this.socketGeneration) return;
