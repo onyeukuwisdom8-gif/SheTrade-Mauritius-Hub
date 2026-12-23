@@ -1,0 +1,17 @@
+{
+  "framework": null,
+  "installCommand": "npx -y pnpm@10.15.0 install --frozen-lockfile",
+  "buildCommand": "PORT=5173 BASE_PATH=/ npx -y pnpm@10.15.0 --filter @workspace/nova-trade run build && BUILD_ENTRY=src/[...path].ts BUILD_OUTDIR=../../api node artifacts/api-server/build.mjs",
+  "outputDirectory": "artifacts/nova-trade/dist/public",
+  "functions": {
+    "api/[...path].mjs": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
