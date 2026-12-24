@@ -352,6 +352,9 @@ class ForexEngine {
   private socketGeneration = 0;
   private streamState: StreamConnectionState = 'idle';
   private streamUnavailable = false;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private pollInFlight = false;
+  private pollCursor = 0;
 
   constructor() {
     INSTRUMENTS.forEach((inst) => {
@@ -407,7 +410,13 @@ class ForexEngine {
   start(): void {
     if (this.intervalId) return;
     this.intervalId = setInterval(() => this.tick(), 1000);
-    this.ensureSocket();
+    // The old tape was a synthetic WebSocket on a host that no longer
+    // exists (404 Application not found), freezing every current price
+    // at its seed with no fallback. Poll real prices from our own API
+    // instead, updating quotes in place (no page refresh).
+    this.streamUnavailable = true;
+    void this.pollRealPrices();
+    this.pollTimer = setInterval(() => void this.pollRealPrices(), 10000);
   }
 
   stop(): void {
@@ -604,7 +613,7 @@ class ForexEngine {
     const inst = INSTRUMENT_MAP.get(key);
     if (!inst || !Number.isFinite(price)) return;
     const spread = previous ? Math.max(0, previous.ask - previous.bid) : inst.basePrice * 0.00005;
-    const sessionOpen = inst.basePrice;
+    const sessionOpen = (message?.previousClose && message.previousClose > 0 ? message.previousClose : inst.basePrice);
     this.publishTick(key, {
       symbol: inst.symbol,
       bid: price,
@@ -623,6 +632,30 @@ class ForexEngine {
     // `symbols` is the current protocol. Including `symbol` keeps this
     // client usable against the older one-symbol server during rollout.
     this.socket.send(JSON.stringify({ type: 'subscribe', symbols, symbol: symbols[0] }));
+  }
+
+  private async pollRealPrices() {
+    if (this.pollInFlight || typeof fetch === "undefined") return;
+    this.pollInFlight = true;
+    try {
+      const priority = ["EUR/USD","GBP/USD","USD/JPY","USD/CHF","AUD/USD","USD/CAD","NZD/USD","EUR/GBP","EUR/JPY","GBP/JPY","XAU/USD","XAG/USD","WTI/USD","BTC/USD","ETH/USD","SOL/USD","XRP/USD","DOGE/USD","US30","US500","USTEC","UK100","GER40","AAPL","MSFT","NVDA","AMZN","TSLA"];
+      const wanted = new Set<string>(priority);
+      for (const key of this.listeners.keys()) { const inst = INSTRUMENT_MAP.get(key); if (inst) wanted.add(inst.symbol); }
+      const all = INSTRUMENTS.map((i) => i.symbol).filter((x) => !wanted.has(x));
+      const batch = all.slice(this.pollCursor, this.pollCursor + 20);
+      this.pollCursor = all.length ? (this.pollCursor + 20) % all.length : 0;
+      const symbols = [...wanted, ...batch].slice(0, 48);
+      const res = await fetch(`/api/nova/market-prices?symbols=${encodeURIComponent(symbols.join(","))}`, { headers: { Accept: "application/json" } });
+      if (!res.ok) return;
+      const body = await res.json().catch(() => null) as { prices?: Array<{ symbol: string; price: number; previousClose: number | null; asOf: string }> } | null;
+      if (!body?.prices?.length) return;
+      for (const q of body.prices) {
+        if (!Number.isFinite(q.price) || q.price <= 0) continue;
+        this.applyPrice(normalizeSymbol(q.symbol), q.price, { previousClose: q.previousClose ?? undefined, timestamp: Date.parse(q.asOf) || Date.now() });
+      }
+    } catch {
+      // Keep the last real quote; next 10s poll retries. Never invent movement.
+    } finally { this.pollInFlight = false; }
   }
 
   private ensureSocket(): void {

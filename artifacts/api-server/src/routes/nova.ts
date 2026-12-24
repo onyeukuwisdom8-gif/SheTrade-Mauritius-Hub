@@ -11,6 +11,7 @@ import { hasServerAuthorizedAdminAccess, DESIGNATED_ADMIN_EMAIL } from "../lib/a
 import { isDatabaseFailure } from "../lib/database-errors";
 import { getTableAccessPolicy, sanitizePublicPaymentMethodRow } from "../lib/table-access";
 import { depositCredit } from "../lib/mamba-v2";
+import { getMarketPrices } from "../lib/market-prices";
 
 const tables: Record<string, any> = {
   profiles: schema.profiles, portfolios: schema.portfolios, wallets: schema.wallets,
@@ -1028,6 +1029,23 @@ nova.post("/profile/preferences", async (req, res) => {
     res.json({ country, currency, countryName: countryData.name });
   } catch (error) {
     res.status(500).json({ error: error instanceof Error ? error.message : "Unable to save profile preferences." });
+  }
+});
+
+// Real current prices (TwelveData when keyed, else Yahoo). This is the
+// fallback that was missing when the Railway WebSocket host disappeared:
+// the browser polls this in place, no page refresh, and every quote carries
+// its upstream timestamp/source. Nothing here is simulated.
+nova.get("/market-prices", async (req, res) => {
+  const raw = typeof req.query.symbols === "string" ? req.query.symbols : "";
+  const symbols = raw.split(",").map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9.]{1,12}(\/[A-Z]{3,5})?$/.test(x)).slice(0, 48);
+  if (symbols.length === 0) return res.status(400).json({ error: "symbols query parameter is required" });
+  try {
+    const { prices, missing } = await getMarketPrices(symbols);
+    res.setHeader("Cache-Control", "public, s-maxage=8, stale-while-revalidate=20");
+    return res.json({ prices, missing, generatedAt: new Date().toISOString() });
+  } catch {
+    return res.status(502).json({ error: "price feed unavailable", prices: [], missing: symbols });
   }
 });
 
