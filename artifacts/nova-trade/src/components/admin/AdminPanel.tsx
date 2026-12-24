@@ -264,6 +264,7 @@ export default function AdminPanel({ notify }: Props) {
   const conversationRequestRef = useRef(0);
   const [adminAccessReady, setAdminAccessReady] = useState(false);
   const [adminAccessChecking, setAdminAccessChecking] = useState(false);
+  const [accessCheckNonce, setAccessCheckNonce] = useState(0);
   const [adminAccessError, setAdminAccessError] = useState<{ code?: string; message?: string } | null>(null);
 
   // Portfolio overrides
@@ -457,8 +458,9 @@ export default function AdminPanel({ notify }: Props) {
         loadAdminNotifications(),
       ]);
     };
-    const interval = window.setInterval(refreshAdminData, 12000);
-    return () => window.clearInterval(interval);
+    // No automatic refresh interval: load once here; afterwards admin
+    // data updates only via the manual refresh control, in place.
+    void refreshAdminData();
   }, [
     user?.id,
     profile?.is_admin,
@@ -523,7 +525,7 @@ export default function AdminPanel({ notify }: Props) {
     };
     loadAdminData();
     return () => { active = false; };
-  }, [authLoading, user?.id, profile?.is_admin, adminPreflight, loadUsers, loadStats, loadConversations, loadCustomers, loadDepositAccounts, loadCryptoWallets, loadWithdrawalRequests, loadDepositRequests, loadAdminNotifications, loadAdminSettings, loadActivityLogs, loadInstruments]);
+  }, [authLoading, user?.id, profile?.is_admin, adminPreflight, loadUsers, loadStats, loadConversations, loadCustomers, loadDepositAccounts, loadCryptoWallets, loadWithdrawalRequests, loadDepositRequests, loadAdminNotifications, loadAdminSettings, loadActivityLogs, loadInstruments, accessCheckNonce]);
 
   // Initialize settings form from settings data
   useEffect(() => {
@@ -1287,7 +1289,7 @@ export default function AdminPanel({ notify }: Props) {
          </p>
          <button
            type="button"
-           onClick={() => window.location.reload()}
+           onClick={() => { loadedForUserRef.current = null; setAccessCheckNonce((n) => n + 1); }}
            disabled={adminAccessChecking}
            className="mt-5 inline-flex items-center justify-center rounded-lg border border-gold-400/40 px-4 py-2 text-sm font-semibold text-gold-300 hover:bg-gold-500/10 disabled:cursor-not-allowed disabled:opacity-50"
          >

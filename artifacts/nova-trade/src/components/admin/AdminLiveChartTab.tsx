@@ -169,15 +169,9 @@ export default function AdminLiveChartTab({ notify, rpc }: Props) {
     void loadControl();
   }, [loadControl, selectedSymbol, selectedUser]);
 
-  useEffect(() => {
-    const refreshOnFocus = () => { void loadControl(); };
-    window.addEventListener('focus', refreshOnFocus);
-    const intervalId = window.setInterval(refreshOnFocus, 1_000);
-    return () => {
-      window.removeEventListener('focus', refreshOnFocus);
-      window.clearInterval(intervalId);
-    };
-  }, [loadControl]);
+  // No automatic refresh: polling loadControl() every second (and on
+  // window focus) overwrote in-progress form edits. It loads once on
+  // mount (effect above) and again only via the manual refresh control.
 
   useEffect(() => {
     mountedRef.current = true;

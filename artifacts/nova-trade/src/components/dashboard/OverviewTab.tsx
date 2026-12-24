@@ -119,8 +119,8 @@ export default function OverviewTab({ onNavigate, refreshKey }: Props) {
     },
     enabled: Boolean(user),
     staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   });
   const account = (dashboardQuery.data?.account ?? null) as Account | null;
   const portfolio = (dashboardQuery.data?.portfolio ?? null) as PortfolioOverride | null;

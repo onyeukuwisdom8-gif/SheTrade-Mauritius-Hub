@@ -136,10 +136,9 @@ export default function DashboardShell({ onExit, notify }: Props) {
     ]);
   }, [queryClient]);
 
-  useEffect(() => {
-    if (!user || (tab !== 'overview' && tab !== 'notifications')) return;
-    void refreshUserQueries();
-  }, [user, tab, refreshUserQueries]);
+  // No automatic refresh on tab or session change: the manual Refresh
+  // button (refreshUserQueries) updates data in place without a reload,
+  // preserving scroll position and form input.
 
   const isDark = theme === 'dark';
   const isAdmin = profile?.is_admin ?? false;

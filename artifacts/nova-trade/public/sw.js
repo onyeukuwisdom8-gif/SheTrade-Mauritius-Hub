@@ -6,7 +6,7 @@
    to the network and are never cached or intercepted, so sign-in and
    live data keep working. Anything off-origin (Clerk, market data) is
    never touched either. */
-const CACHE_NAME = 'shetrade-pwa-v1';
+const CACHE_NAME = 'shetrade-pwa-v2';
 const SHELL = [
   '/',
   '/index.html',
@@ -19,9 +19,11 @@ const SHELL = [
   '/logo.svg',
 ];
 
+// A new worker waits for the next
+// natural navigation instead of taking over and refreshing a live page.
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL))
   );
 });
 
@@ -29,7 +31,6 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
   );
 });
 

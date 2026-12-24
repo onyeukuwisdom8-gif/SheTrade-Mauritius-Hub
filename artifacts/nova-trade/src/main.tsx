@@ -17,7 +17,13 @@ const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      refetchOnWindowFocus: true,
+      // No automatic refresh: data updates only on first load, on a
+      // manual Refresh press, or after a user action invalidates it.
+      // This preserves scroll position and in-progress form input.
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
+      staleTime: 60_000,
     },
   },
 });

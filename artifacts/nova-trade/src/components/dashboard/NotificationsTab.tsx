@@ -89,7 +89,7 @@ export default function NotificationsTab() {
       return Array.isArray(body.data) ? body.data as Notification[] : [];
     },
     enabled: Boolean(user),
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
   const notifications = notificationsQuery.data ?? [];
 
