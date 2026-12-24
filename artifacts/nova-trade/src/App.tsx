@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import InstallAppPrompt from '@/components/InstallAppPrompt';
 import { SignIn, SignUp, useAuth as useClerkAuth } from '@clerk/react';
 import RegistrationDetailsPage from '@/components/auth/RegistrationDetailsPage';
 import Ticker from '@/components/Ticker';
@@ -178,5 +179,6 @@ function AppContent() {
 }
 
 export default function App() {
-  return <AuthProvider><AppContent /></AuthProvider>;
+  return <AuthProvider><AppContent />
+      <InstallAppPrompt /></AuthProvider>;
 }

@@ -1,1 +1,22 @@
-{"background_color":"#070A12","description":"Trade forex, crypto, commodities, and indices with SheTrade Premium Hub. Institutional-grade execution, ultra-tight spreads, and a premium trading platform.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"/icon-192.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"/icon-512.png","type":"image/png"},{"purpose":"maskable","sizes":"512x512","src":"/icon-512-maskable.png","type":"image/png"},{"purpose":"any","sizes":"180x180","src":"/apple-touch-icon.png","type":"image/png"}],"id":"/","name":"SheTrade Premium Hub","orientation":"portrait","scope":"/","short_name":"SheTrade","start_url":"/","theme_color":"#070A12"}
+{
+  "name": "SheTrade Premium Hub",
+  "short_name": "SheTrade",
+  "description": "SheTrade Premium Hub — Premium Forex & CFD Trading",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070A12",
+  "theme_color": "#070A12",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any"}
+  ],
+  "shortcuts": [
+    {"name": "Dashboard", "short_name": "Dashboard", "url": "/dashboard", "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Company Panel", "short_name": "Company", "url": "/dashboard", "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]}
+  ]
+}

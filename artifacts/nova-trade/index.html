@@ -4,9 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-    <link rel="manifest" href="./manifest.json" />
+    <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#070A12" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SheTrade" />
+    <meta name="application-name" content="SheTrade" />
     <title>SheTrade Premium Hub — Premium Forex & CFD Trading</title>
     <meta name="description" content="Trade forex, crypto, commodities, and indices with SheTrade Premium Hub. Institutional-grade execution, ultra-tight spreads, and a premium trading platform." />
     <meta property="og:type" content="website" />
@@ -44,7 +49,7 @@
       // Register the service worker for the installable app shell.
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('./sw.js').catch(function () { /* offline shell unavailable; page works as normal */ });
+          navigator.serviceWorker.register('/sw.js').catch(function () { /* offline shell unavailable; page works as normal */ });
         });
       }
     </script>

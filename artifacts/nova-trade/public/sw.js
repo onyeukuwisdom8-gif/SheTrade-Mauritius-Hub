@@ -6,7 +6,7 @@
    to the network and are never cached or intercepted, so sign-in and
    live data keep working. Anything off-origin (Clerk, market data) is
    never touched either. */
-const CACHE_NAME = 'shetrade-v1';
+const CACHE_NAME = 'shetrade-pwa-v1';
 const SHELL = [
   '/',
   '/index.html',
@@ -14,7 +14,9 @@ const SHELL = [
   '/icon-192.png',
   '/icon-512.png',
   '/icon-512-maskable.png',
-  '/apple-touch-icon.png'
+  '/apple-touch-icon.png',
+  '/favicon.svg',
+  '/logo.svg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -39,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   // Never cache or intercept API calls — auth, accounts, trades and
   // market data must always go to the network.
-  if (url.pathname.startsWith('/api/')) {
+  if ((/^(\/(api|auth)(\/|$))/.test(url.pathname))) {
     return;
   }
   // Page navigations: network first, cached shell when offline.
