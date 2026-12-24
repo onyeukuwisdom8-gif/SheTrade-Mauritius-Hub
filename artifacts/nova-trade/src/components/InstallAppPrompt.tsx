@@ -162,7 +162,7 @@ export default function InstallAppPrompt() {
         <img src="/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-black">Install SheTrade</h2>
-          {showIosHelp ? (
+          {showIosHelp && isIosSafari() ? (
             <p className="mt-1 text-sm leading-5 text-white/70">
               Tap <Share aria-hidden="true" className="mx-0.5 inline h-4 w-4 align-text-bottom" /> Share,
               then <SquarePlus aria-hidden="true" className="mx-0.5 inline h-4 w-4 align-text-bottom" /> Add to Home Screen.
@@ -170,7 +170,7 @@ export default function InstallAppPrompt() {
             </p>
           ) : (
             <p className="mt-1 text-sm leading-5 text-white/70">
-              Add the app to your home screen. Dashboard and Company Panel shortcuts are included.
+              Open your browser menu and choose Install app or Add to Home screen. Dashboard and Company Panel shortcuts are included.
             </p>
           )}
           {installEvent && (
