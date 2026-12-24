@@ -19,7 +19,7 @@ export interface MarketPrice {
   stale: boolean;
 }
 
-const CACHE_TTL_MS = 8_000;
+const CACHE_TTL_MS = 5_000;
 const cache = new Map<string, { at: number; value: MarketPrice }>();
 
 const CRYPTO = new Set(["BTC","ETH","SOL","XRP","ADA","DOGE","LTC","DOT","LINK","AVAX","MATIC","UNI","ATOM","XLM","BCH","NEAR","APT","ARB","OP","INJ","SUI","PEPE","SHIB","TRX","TON","BNB"]);

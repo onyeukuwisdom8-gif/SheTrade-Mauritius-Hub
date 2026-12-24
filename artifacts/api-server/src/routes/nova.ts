@@ -1042,7 +1042,7 @@ nova.get("/market-prices", async (req, res) => {
   if (symbols.length === 0) return res.status(400).json({ error: "symbols query parameter is required" });
   try {
     const { prices, missing } = await getMarketPrices(symbols);
-    res.setHeader("Cache-Control", "public, s-maxage=8, stale-while-revalidate=20");
+    res.setHeader("Cache-Control", "public, s-maxage=5, stale-while-revalidate=5");
     return res.json({ prices, missing, generatedAt: new Date().toISOString() });
   } catch {
     return res.status(502).json({ error: "price feed unavailable", prices: [], missing: symbols });
