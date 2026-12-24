@@ -31,39 +31,107 @@ function wasRecentlyDismissed() {
   }
 }
 
+
+const SHOW_INSTALL_HELP_EVENT = 'shetrade:show-install-help';
+let sharedInstallEvent: BeforeInstallPromptEvent | null = null;
+const installListeners = new Set<() => void>();
+let installListenerReady = false;
+
+function notifyInstallListeners() {
+  installListeners.forEach((listener) => listener());
+}
+
+function ensureSharedInstallListener() {
+  if (installListenerReady) return;
+  installListenerReady = true;
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    sharedInstallEvent = event as BeforeInstallPromptEvent;
+    notifyInstallListeners();
+  });
+  window.addEventListener('appinstalled', () => {
+    sharedInstallEvent = null;
+    notifyInstallListeners();
+  });
+}
+
+function useSharedInstallEvent() {
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    ensureSharedInstallListener();
+    const listener = () => setVersion((version) => version + 1);
+    installListeners.add(listener);
+    return () => { installListeners.delete(listener); };
+  }, []);
+  return sharedInstallEvent;
+}
+
+export function InstallAppButton() {
+  const installEvent = useSharedInstallEvent();
+  const [installed, setInstalled] = useState(false);
+  useEffect(() => {
+    const onInstalled = () => setInstalled(true);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => window.removeEventListener('appinstalled', onInstalled);
+  }, []);
+  if (installed || isStandalone()) return null;
+  const onClick = async () => {
+    if (!installEvent) {
+      window.dispatchEvent(new Event(SHOW_INSTALL_HELP_EVENT));
+      return;
+    }
+    await installEvent.prompt();
+    const choice = await installEvent.userChoice;
+    sharedInstallEvent = null;
+    notifyInstallListeners();
+    if (choice.outcome === 'accepted') setInstalled(true);
+  };
+  return (
+    <button type="button" onClick={onClick} className="inline-flex items-center justify-center gap-2 w-full rounded-xl bg-red-600 px-6 py-4 text-sm font-bold uppercase tracking-wide sm:w-auto sm:px-8 text-white shadow-lg shadow-red-600/25 transition hover:bg-red-500 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2 focus:ring-offset-slate-950">
+      <Download className="h-4 w-4" />
+      Install app
+    </button>
+  );
+}
+
 export default function InstallAppPrompt() {
-  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const installEvent = useSharedInstallEvent();
   const [showIosHelp, setShowIosHelp] = useState(false);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (isStandalone() || wasRecentlyDismissed()) return;
+    if (isStandalone()) return;
 
-    const onBeforeInstallPrompt = (event: Event) => {
-      event.preventDefault();
-      setInstallEvent(event as BeforeInstallPromptEvent);
-      setShowIosHelp(false);
-      setVisible(true);
-    };
     const onAppInstalled = () => {
-      setInstallEvent(null);
       setVisible(false);
       try { window.localStorage.removeItem(DISMISS_KEY); } catch { /* storage unavailable */ }
     };
 
-    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    const onShowInstallHelp = () => {
+      setShowIosHelp(true);
+      setVisible(true);
+    };
+
+    window.addEventListener(SHOW_INSTALL_HELP_EVENT, onShowInstallHelp);
     window.addEventListener('appinstalled', onAppInstalled);
 
-    if (isIosSafari()) {
+    if (isIosSafari() && !wasRecentlyDismissed()) {
       setShowIosHelp(true);
       setVisible(true);
     }
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+      window.removeEventListener(SHOW_INSTALL_HELP_EVENT, onShowInstallHelp);
       window.removeEventListener('appinstalled', onAppInstalled);
     };
   }, []);
+
+  useEffect(() => {
+    if (installEvent && !wasRecentlyDismissed()) {
+      setShowIosHelp(false);
+      setVisible(true);
+    }
+  }, [installEvent]);
 
   if (!visible || (!installEvent && !showIosHelp)) return null;
 
@@ -76,7 +144,8 @@ export default function InstallAppPrompt() {
     if (!installEvent) return;
     await installEvent.prompt();
     const choice = await installEvent.userChoice;
-    setInstallEvent(null);
+    sharedInstallEvent = null;
+    notifyInstallListeners();
     setVisible(false);
     if (choice.outcome === 'dismissed') {
       try { window.localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch { /* storage unavailable */ }

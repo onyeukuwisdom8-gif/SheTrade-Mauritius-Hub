@@ -1,4 +1,5 @@
 import { ArrowRight, TrendingUp, TrendingDown } from 'lucide-react';
+import { InstallAppButton } from '@/components/InstallAppPrompt';
 
 const HERO_BG_IMAGE =
   'https://images.pexels.com/photos/6172578/pexels-photo-6172578.jpeg?auto=compress&cs=tinysrgb&w=2400';
@@ -163,6 +164,7 @@ export default function Hero({ onStartTrading }: { onStartTrading?: () => void }
                 Learn More
                 <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </button>
+              <InstallAppButton />
             </div>
           </div>
 
